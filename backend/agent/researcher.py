@@ -22,7 +22,20 @@ except ImportError:  # demo mode uses sample trends, no requests needed
     requests = None
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SAMPLE_FILE = os.path.join(ROOT, "data", "sample_trends.json")
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Same cloud-deploy fix as agent/store.py: locally data/ is at the
+# repo root, on FastAPI Cloud the deploy root IS backend/, so the
+# repo-root path would become "/data" and fail. Use backend/data
+# when the repo-root data folder is not there.
+for _candidate in (
+    os.path.join(ROOT, "data"),
+    os.path.join(_BACKEND_DIR, "data"),
+):
+    if os.path.exists(os.path.join(_candidate, "sample_trends.json")):
+        SAMPLE_FILE = os.path.join(_candidate, "sample_trends.json")
+        break
+else:
+    SAMPLE_FILE = os.path.join(_BACKEND_DIR, "data", "sample_trends.json")
 
 DEFAULT_QUERIES = [
     "AI agents production evals 2026",

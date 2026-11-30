@@ -1,0 +1,64 @@
+{
+  "certification": "HCCDA-AI (Huawei), expected December 2026",
+  "education": "B.S. Computer Science, University of the Punjab, Lahore, 2022-2026",
+  "email": "muhammadali.work2314@gmail.com",
+  "github": "https://github.com/M-bit22",
+  "instructor": "Sir Iqbal Gill",
+  "linkedin": "https://www.linkedin.com/in/muhammad-ali-1ba826348/",
+  "location": "Lahore, Pakistan",
+  "name": "Muhammad Ali Waqas",
+  "portfolio": "https://muhammad-ali-ai.vercel.app/",
+  "projects": [
+    {
+      "name": "CryptoInsight",
+      "summary": "Final year project. I built the AI backend for a 4-person team: a RAG chatbot over 827+ news articles, using 3,072-dimensional Gemini embeddings and MongoDB Atlas Vector Search, with Flask, LangChain and Groq Llama 3.3."
+    },
+    {
+      "github": "https://github.com/M-bit22/University-policy-Q-A",
+      "name": "University Policy Q&A",
+      "summary": "A RAG app over university rulebook PDFs, with answers grounded in the document and page-level citations."
+    },
+    {
+      "github": "https://github.com/M-bit22/FinWise-AI",
+      "name": "FinWise AI",
+      "summary": "An AI finance assistant with a 5-section dashboard and a 3-stage LLM pipeline with a non-AI fallback."
+    },
+    {
+      "github": "https://github.com/M-bit22/truthlens",
+      "name": "TruthLens",
+      "summary": "My one classic ML project. A fake-news classifier built with Scikit-learn, Pandas and NumPy. 98.7% accuracy on 7,765 unseen articles."
+    },
+    {
+      "github": "https://github.com/M-bit22/Gemini-Travel-Advisor",
+      "name": "Gemini Travel Advisor",
+      "summary": "A voice-in, voice-out travel advisor built with Python, Streamlit and Gemini. You speak a question and hear the answer spoken back."
+    },
+    {
+      "name": "Job Application Tracker",
+      "summary": "A full-stack tracker for job applications: React + Vite frontend, Node.js + Express backend, SQLite, login, reminders and document upload."
+    },
+    {
+      "name": "SupportPearlz",
+      "github": "https://github.com/M-bit22/SupportPearlz",
+      "summary": "LangChain RAG support assistant using FAISS and Gemini, answering from real support documents."
+    }
+  ],
+  "seeking": "AI Engineer internship or junior role",
+  "skills": [
+    "Python",
+    "RAG",
+    "LLM backends",
+    "LangChain",
+    "Flask",
+    "Vector embeddings",
+    "MongoDB Atlas Vector Search",
+    "Scikit-learn",
+    "n8n",
+    "CrewAI",
+    "Git",
+    "Docker",
+    "REST APIs"
+  ],
+  "title": "AI Engineer",
+  "voice": "Professional, first-person, sounds like 1-2 years in AI engineering. Grounded in my own real projects and in things I have seen with other people. Never invent a company or a job I did not have."
+}

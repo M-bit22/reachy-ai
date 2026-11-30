@@ -13,7 +13,30 @@ import uuid
 from datetime import date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DATA_DIR = os.path.join(ROOT, "data")
+_BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _resolve_data_dir():
+    """Find the data folder.
+
+    Locally the app runs from the repo root, so data/ lives at
+    <repo>/data. On FastAPI Cloud the deploy root IS backend/, so
+    the repo-root calculation points at "/" and data/ would become
+    "/data" -- read-only, so save_draft() crashed and /api/workflow
+    returned 500 ("Failed to fetch" in the frontend) even though
+    /api/trends worked. Prefer <repo>/data when it exists, else
+    use backend/data (shipped with the backend for cloud deploys).
+    """
+    for candidate in (
+        os.path.join(ROOT, "data"),
+        os.path.join(_BACKEND_DIR, "data"),
+    ):
+        if os.path.exists(os.path.join(candidate, "profile.json")):
+            return candidate
+    return os.path.join(_BACKEND_DIR, "data")
+
+
+DATA_DIR = _resolve_data_dir()
 DRAFTS_FILE = os.path.join(DATA_DIR, "drafts.json")
 PROFILE_FILE = os.path.join(DATA_DIR, "profile.json")
 
