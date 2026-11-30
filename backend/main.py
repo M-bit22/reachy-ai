@@ -119,6 +119,13 @@ def health():
     return {"status": "ok", "service": "linkedin-reach-agent-v2", "version": "2.0.0"}
 
 
+@app.get("/")
+def root():
+    # FastAPI Cloud's readiness probe hits / — without this it got a
+    # 404 and the deployment stayed stuck on "Verifying Readiness".
+    return {"status": "ok", "service": "linkedin-reach-agent-v2", "version": "2.0.0"}
+
+
 @app.get("/api/trends")
 def trends(demo: bool = True, _: bool = Depends(require_token)):
     profile = load_profile()
