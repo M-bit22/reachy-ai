@@ -64,14 +64,16 @@ app = FastAPI(title="LinkedIn Reach Agent v2", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    # Local dev only: the dashboard may be opened as localhost:3000,
-    # 127.0.0.1:3000, or the PC's LAN address (e.g. 192.168.x.x:3000).
-    # Starlette answers a preflight (OPTIONS) from any other origin
-    # with 400, which the browser turns into "Failed to fetch" even
-    # though /health works fine. So allow any local origin here.
-    # The token header (not cookies) is the real auth, so credentials
-    # are not needed.
-    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):\d+",
+    # Local dev + cloud deploy: the dashboard may be opened as
+    # localhost:3000, 127.0.0.1:3000, or the PC's LAN address
+    # (e.g. 192.168.x.x:3000), and in production as a Vercel app
+    # (https://*.vercel.app) talking to a FastAPI Cloud backend
+    # (https://*.fastapicloud.dev). Starlette answers a preflight
+    # (OPTIONS) from any other origin with 400, which the browser
+    # turns into "Failed to fetch" even though /health works fine.
+    # The token header (not cookies) is the real auth, so
+    # credentials are not needed.
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?|https://[a-z0-9-]+\.vercel\.app|https://[a-z0-9-]+\.fastapicloud\.dev",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
