@@ -1,0 +1,239 @@
+"""LinkedIn Reach Agent v2 -- FastAPI backend (port 8000).
+
+NEVER auto-posts or auto-comments on LinkedIn. Every endpoint only
+produces drafts. A human reads, edits, and posts them.
+
+Auth: simple token. Send header `X-Reach-Token: <REACH_AGENT_TOKEN>`.
+Default dev token is "dev-token-change-me" -- set a real one in .env
+before sharing the app. /health is public so Docker / uptime checks
+work without a token.
+"""
+import logging
+import os
+import time
+from datetime import date
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from agent.checker import check_draft
+from agent.comments import generate_comments
+from agent.github_projects import get_projects
+from agent.quality import evaluate_draft
+from agent.researcher import get_today_trends
+from agent.sheets import append_sheets_row, read_sheets_history
+from agent.store import (
+    get_draft,
+    load_drafts,
+    load_profile,
+    save_draft,
+    update_draft_status,
+)
+from agent.workflow import run_workflow
+
+# Load .env from BOTH places, so keys work wherever the user put them:
+# - backend/.env (created by `copy ..\.env.example .env` in backend/)
+# - project-root .env
+# backend/.env wins if both exist. Previously only the root .env was
+# loaded, so keys added to backend/.env were silently ignored and
+# live mode fell back to SAMPLE trends.
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_BACKEND = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(_ROOT, ".env"))
+load_dotenv(os.path.join(_BACKEND, ".env"), override=True)
+
+# Logging (Phase 5): console + backend/logs/app.log
+LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(message)s",
+    handlers=[
+        logging.FileHandler(os.path.join(LOG_DIR, "app.log")),
+        logging.StreamHandler(),
+    ],
+)
+logger = logging.getLogger("reach-agent")
+
+TOKEN = os.environ.get("REACH_AGENT_TOKEN", "dev-token-change-me")
+FRONTEND_ORIGIN = os.environ.get("FRONTEND_ORIGIN", "http://localhost:3000")
+
+app = FastAPI(title="LinkedIn Reach Agent v2", version="2.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    # Local dev only: the dashboard may be opened as localhost:3000,
+    # 127.0.0.1:3000, or the PC's LAN address (e.g. 192.168.x.x:3000).
+    # Starlette answers a preflight (OPTIONS) from any other origin
+    # with 400, which the browser turns into "Failed to fetch" even
+    # though /health works fine. So allow any local origin here.
+    # The token header (not cookies) is the real auth, so credentials
+    # are not needed.
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+):\d+",
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def log_requests(request, call_next):
+    started = time.time()
+    response = await call_next(request)
+    logger.info(
+        "%s %s -> %s in %.2fs",
+        request.method,
+        request.url.path,
+        response.status_code,
+        time.time() - started,
+    )
+    return response
+
+
+def require_token(x_reach_token: str | None = Header(default=None)):
+    if x_reach_token != TOKEN:
+        raise HTTPException(status_code=401, detail="Missing or wrong X-Reach-Token header.")
+    return True
+
+
+class DraftRequest(BaseModel):
+    trend_title: str | None = None
+    demo: bool = True
+
+
+class StatusRequest(BaseModel):
+    status: str
+
+
+class CommentRequest(BaseModel):
+    topic: str
+    post_text: str = ""
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "linkedin-reach-agent-v2", "version": "2.0.0"}
+
+
+@app.get("/api/trends")
+def trends(demo: bool = True, _: bool = Depends(require_token)):
+    profile = load_profile()
+    items = get_today_trends(demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None)
+    used = {d["trend"] for d in load_drafts() if d.get("date") == str(date.today())}
+    for item in items:
+        item["already_used_today"] = item["title"] in used
+    return {
+        "demo": demo,
+        "sample": bool(items and items[0].get("sample")),
+        "trends": items,
+        "note": "SAMPLE trends in demo mode. Live mode uses Tavily." if demo else "Live Tavily trends.",
+    }
+
+
+@app.get("/api/projects")
+def projects(_: bool = Depends(require_token)):
+    profile = load_profile()
+    merged = get_projects(profile)
+    return {
+        "name": profile.get("name"),
+        "title": profile.get("title"),
+        "location": profile.get("location"),
+        "linkedin": profile.get("linkedin"),
+        "github": profile.get("github"),
+        "portfolio": profile.get("portfolio"),
+        "projects": merged["projects"],
+        "github_repos": merged["github_repos"],
+        "github_live": merged["github_live"],
+    }
+
+
+@app.post("/api/workflow")
+def workflow(req: DraftRequest, _: bool = Depends(require_token)):
+    profile = load_profile()
+    items = get_today_trends(demo=req.demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None)
+    trend = None
+    if req.trend_title:
+        trend = next((t for t in items if t["title"] == req.trend_title), None)
+    trend = trend or (items[0] if items else None)
+    if not trend:
+        raise HTTPException(status_code=404, detail="No trends found.")
+    result = run_workflow(
+        trend,
+        profile=profile,
+        api_key=os.environ.get("GEMINI_API_KEY", "") or None,
+        model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+        demo=req.demo,
+    )
+    if result["duplicate"] and result["draft"] is None:
+        raise HTTPException(status_code=409, detail="Already drafted today.")
+    return result
+
+
+@app.post("/api/drafts")
+def create_draft(req: DraftRequest, _: bool = Depends(require_token)):
+    """Same as /api/workflow, kept as a short alias for the frontend."""
+    return workflow(req)
+
+
+@app.get("/api/drafts")
+def list_drafts(_: bool = Depends(require_token)):
+    drafts = list(reversed(load_drafts()))
+    sheets_rows = read_sheets_history()
+    return {"drafts": drafts, "sheets_history": sheets_rows, "count": len(drafts)}
+
+
+@app.get("/api/drafts/{draft_id}")
+def one_draft(draft_id: str, _: bool = Depends(require_token)):
+    draft = get_draft(draft_id)
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return draft
+
+
+@app.post("/api/drafts/{draft_id}/approve")
+def approve_draft(draft_id: str, _: bool = Depends(require_token)):
+    draft = update_draft_status(draft_id, "approved")
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    append_sheets_row(draft)
+    return draft
+
+
+@app.post("/api/drafts/{draft_id}/status")
+def set_status(draft_id: str, req: StatusRequest, _: bool = Depends(require_token)):
+    try:
+        draft = update_draft_status(draft_id, req.status)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not draft:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return draft
+
+
+@app.post("/api/comments")
+def comments(req: CommentRequest, _: bool = Depends(require_token)):
+    profile = load_profile()
+    return generate_comments(req.topic, profile, post_text=req.post_text)
+
+
+@app.get("/api/stats")
+def stats(_: bool = Depends(require_token)):
+    drafts = load_drafts()
+    by_status = {}
+    for draft in drafts:
+        by_status[draft.get("status", "draft")] = by_status.get(draft.get("status", "draft"), 0) + 1
+    return {
+        "total_drafts": len(drafts),
+        "by_status": by_status,
+        "sample_drafts": sum(1 for d in drafts if d.get("sample")),
+        "live_drafts": sum(1 for d in drafts if not d.get("sample")),
+        "projects": len(load_profile().get("projects", [])),
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8000)

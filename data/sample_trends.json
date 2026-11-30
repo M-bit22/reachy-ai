@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-30",
+  "label": "SAMPLE - these are example trends for demo mode only. They are NOT live news. In live mode the agent replaces them with real Tavily search results.",
+  "trends": [
+    {
+      "sources": [
+        {
+          "title": "Anthropic - Model Context Protocol",
+          "url": "https://www.anthropic.com/news/model-context-protocol"
+        },
+        {
+          "title": "Model Context Protocol docs",
+          "url": "https://modelcontextprotocol.io/"
+        }
+      ],
+      "summary": "More teams now judge an AI agent by its evals, error rate and cost, not by a nice demo video. A demo that works once is not a product.",
+      "title": "AI agents are moving from demos to production evals",
+      "published_date": "2026-11-30"
+    },
+    {
+      "sources": [
+        {
+          "title": "Model Context Protocol docs",
+          "url": "https://modelcontextprotocol.io/"
+        },
+        {
+          "title": "Anthropic - Model Context Protocol",
+          "url": "https://www.anthropic.com/news/model-context-protocol"
+        }
+      ],
+      "summary": "Instead of building a custom connection for every AI and every app, teams now build one MCP server and many AI tools can use it.",
+      "title": "MCP is becoming the standard way to connect AI to tools",
+      "published_date": "2026-11-30"
+    },
+    {
+      "sources": [
+        {
+          "title": "Muhammad Ali Waqas - University Policy Q&A",
+          "url": "https://github.com/M-bit22/University-policy-Q-A"
+        },
+        {
+          "title": "Muhammad Ali Waqas - Portfolio",
+          "url": "https://muhammad-ali-ai.vercel.app/"
+        }
+      ],
+      "summary": "Users are asking where an AI answer came from. RAG apps that show the source document and page number win trust over apps that just give an answer.",
+      "title": "RAG answers need citations, or people will not trust them",
+      "published_date": "2026-11-30"
+    }
+  ]
+}
