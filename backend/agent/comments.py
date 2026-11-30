@@ -10,6 +10,11 @@ import re
 from agent.writer import generate_comment
 
 HIRING_WORDS = ["hiring", "we are hiring", "open role", "looking for", "join our team", "vacancy"]
+CELEBRATION_WORDS = [
+    "milestone", "completed", "successfully completed", "trainee program",
+    "congratulations", "congrats", "new chapter", "journey", "grateful",
+    "thank you", "certificate", "graduated", "finished my",
+]
 ADVICE_WORDS = ["tip", "lesson", "learn", "mistake", "advice", "how to"]
 ANNOUNCE_WORDS = ["launch", "announcing", "excited", "proud", "new product", "raised"]
 
@@ -20,6 +25,13 @@ def analyse_recruiter_post(text):
     if any(w in lower for w in HIRING_WORDS):
         intent = "hiring"
         topic = "A hiring post -- they are looking for someone."
+    elif any(w in lower for w in CELEBRATION_WORDS):
+        # Check celebration BEFORE advice: a "completed my trainee
+        # program / milestone / journey" post contains "learn", but
+        # it is a celebration, not advice -- the old order labelled
+        # it "advice" and generated demo/evals comments for it.
+        intent = "celebration"
+        topic = "A milestone / completed program -- congratulate them."
     elif any(w in lower for w in ADVICE_WORDS):
         intent = "advice"
         topic = "Career / engineering advice."
@@ -44,7 +56,10 @@ def analyse_recruiter_post(text):
         "tone": tone,
         "word_count": word_count,
         "suggested_approach": (
-            "Agree with one specific point, add one real example from your "
+            "Congratulate them, mention one specific detail from the post "
+            "(company, program, or mentor), then ask a short follow-up question."
+            if intent == "celebration"
+            else "Agree with one specific point, add one real example from your "
             "own projects, then ask a short follow-up question."
             if intent in ("advice", "general")
             else "Show genuine interest, mention one relevant project, "
@@ -53,8 +68,8 @@ def analyse_recruiter_post(text):
     }
 
 
-def generate_comments(topic, profile, post_text=""):
+def generate_comments(topic, profile, post_text="", api_key=None, model=None):
     """Analyse the post and return 3 comment drafts + the analysis."""
     analysis = analyse_recruiter_post(post_text or topic)
-    comments = generate_comment(topic, profile)
+    comments = generate_comment(topic, profile, post_text=post_text, analysis=analysis, api_key=api_key, model=model)
     return {"analysis": analysis, "comments": comments}

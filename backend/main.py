@@ -224,7 +224,13 @@ def set_status(draft_id: str, req: StatusRequest, _: bool = Depends(require_toke
 @app.post("/api/comments")
 def comments(req: CommentRequest, _: bool = Depends(require_token)):
     profile = load_profile()
-    return generate_comments(req.topic, profile, post_text=req.post_text)
+    return generate_comments(
+        req.topic,
+        profile,
+        post_text=req.post_text,
+        api_key=os.environ.get("GEMINI_API_KEY", "") or None,
+        model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+    )
 
 
 @app.get("/api/stats")

@@ -84,23 +84,77 @@ def generate_post(trend, profile, api_key=None, model=None):
         return _template_post(trend, profile)
 
 
-def generate_comment(topic, profile):
-    """Generate 3 short, polite comment drafts for a recruiter's post."""
-    name = profile.get("name", "Muhammad Ali Waqas")
+def generate_comment(topic, profile, post_text="", analysis=None, api_key=None, model=None):
+    """Generate 3 short comment drafts for a post.
+
+    Live mode: ask Gemini, with the actual post text, so the comments
+    mention something specific from the post (company, program,
+    milestone, mentor names) instead of canned lines. No key / Gemini
+    fails: use topical templates that at least use the post's intent
+    and topic -- never the old hardcoded demo/evals lines.
+    """
+    intent = (analysis or {}).get("intent", "")
+    if api_key:
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=api_key)
+            first_model = model or os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+            models_to_try = [first_model] + [m for m in FALLBACK_MODELS if m != first_model]
+            prompt = (
+                "Write 3 short LinkedIn comment drafts for this post. "
+                "Each comment is 1-2 sentences, under 40 words, simple professional "
+                "English, first-person, sounding like an AI engineer with 1-2 years "
+                "of experience. Make all 3 different from each other.\n"
+                f"Post intent: {intent or 'general'}. Post topic: {topic}.\n"
+                f"Post text: {(post_text or topic)[:1500]}\n"
+                f"My real projects: {[p.get('name') for p in profile.get('projects', [])]}\n"
+                "Rules: mention ONE specific detail from the post (company, program, "
+                "milestone, or a person's name if given). If it is a milestone or "
+                "completed program, congratulate them first. Do NOT invent a company, "
+                "a job, or a statistic. Do NOT paste a CV or ask for a job. Do NOT "
+                "talk about demos, evals, or testing unless the post is about that. "
+                "Return ONLY the 3 comments, one per line, no numbers, no labels."
+            )
+            last_error = None
+            for try_model in models_to_try:
+                try:
+                    response = client.models.generate_content(model=try_model, contents=prompt)
+                    text = (response.text or "").strip()
+                    lines = [ln.strip(" -•\t") for ln in text.splitlines() if ln.strip()]
+                    lines = [ln for ln in lines if len(ln) > 15][:3]
+                    if len(lines) == 3:
+                        return lines
+                except Exception as error:  # noqa: BLE001 - try the next model
+                    last_error = error
+                    print(f"Gemini comment {try_model} failed: {error}")
+                    time.sleep(3)
+            print(f"Gemini comments failed on all models: {last_error}")
+        except Exception as error:  # noqa: BLE001 - fall back to templates
+            print(f"Gemini comments failed: {error}")
+    return _template_comments(topic, profile, post_text, analysis)
+
+
+def _template_comments(topic, profile, post_text="", analysis=None):
+    """Topical offline comments -- use the post, not canned lines."""
+    intent = (analysis or {}).get("intent", "")
+    text = f"{topic} {post_text or ''}".lower()
+    if intent == "celebration" or any(
+        w in text for w in ("milestone", "completed", "congratulations", "trainee", "journey")
+    ):
+        return [
+            f"Congratulations on {topic} — completing a program like that takes real work, not just classes. Wishing you the best for the next chapter.",
+            "Really inspiring to read this. Learning from experienced professionals and working on real projects is where the learning actually happens — that part stood out to me.",
+            "Congrats! I am on a similar AI/ML path myself, building RAG projects to prove what I have learned. What project from the program taught you the most?",
+        ]
+    if intent == "hiring":
+        return [
+            f"Thanks for sharing this opportunity — {topic} sounds like a great role for someone getting started in AI.",
+            "Really interesting role. I have been building RAG and LLM backends for the last 1-2 years — would love to learn more about what the team is looking for.",
+            "Great to see teams hiring for this. What does the day-to-day work look like for this role?",
+        ]
     return [
-        (
-            f"Really useful point, thank you for sharing this. "
-            f"In my own work on RAG apps I saw the same thing - "
-            f"the answer only matters if people can check where it came from. "
-            f"- {name}"
-        ),
-        (
-            "This matches what I have seen too. A demo that works once is not "
-            "a product. Testing, evals and clear docs are what make it real."
-        ),
-        (
-            "Great post. I am learning this area right now and building small "
-            "projects to prove it, like a RAG chatbot and a fake-news classifier. "
-            "Would love to hear how your team tests this in production."
-        ),
+        f"Really useful point in {topic}, thank you for sharing this.",
+        "This matches what I have seen too — the practical, hands-on part is where the real learning happens.",
+        "Great post. I am learning this area right now and building small projects to prove it. Would love to hear more about how you approached this.",
     ]
