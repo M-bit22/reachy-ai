@@ -4,7 +4,7 @@ The cover-letter endpoint used to generate a letter and return it
 without saving anything — leave the page and the letter was gone.
 Every generated letter is now saved here (data/cover_letters.json),
 one letter per job id, so the user can open it again later from the
-Job Radar page. Same storage pattern as jobs.py (DATA_DIR from
+dedicated Cover Letters page. Same storage pattern as jobs.py (DATA_DIR from
 agent.store, which already resolves the cloud data path).
 
 Each letter is ALSO saved as a PDF (data/cover_letters/<job_id>.pdf),
@@ -13,7 +13,7 @@ the text is edited, and deleted together with the letter.
 """
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 
 from agent.store import DATA_DIR, _load_json, _save_json
 
@@ -31,48 +31,117 @@ def pdf_path(job_id):
     return os.path.join(COVER_LETTERS_PDF_DIR, f"{_safe_job_id(job_id)}.pdf")
 
 
+def _escape(text):
+    """Escape the few characters reportlab paragraphs treat as markup."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _letter_paragraphs(text):
+    """Split letter text into paragraphs (blank lines separate them),
+    and drop a greeting / closing the writer already added — the PDF
+    template adds its own "Dear Hiring Team," and "Sincerely," so
+    they must not appear twice."""
+    lines = [line.strip() for line in (text or "").split("\n")]
+    # Drop a leading greeting line ("Dear Hiring Team,", ...).
+    while lines and lines[0].lower().startswith("dear "):
+        lines.pop(0)
+    # Drop trailing closing lines ("Sincerely,", "Best regards,",
+    # "Kind regards,", the name, ...).
+    closings = ("sincerely,", "best regards,", "kind regards,", "regards,", "thank you,")
+    while lines and (
+        lines[-1].lower() in closings
+        or lines[-1].lower().startswith("muhammad ali")
+    ):
+        lines.pop()
+    # Join back, then split on blank lines into real paragraphs.
+    paragraphs = []
+    current = []
+    for line in lines:
+        if line:
+            current.append(line)
+        elif current:
+            paragraphs.append(" ".join(current))
+            current = []
+    if current:
+        paragraphs.append(" ".join(current))
+    return paragraphs
+
+
+def _pretty_date(iso_date):
+    """2026-12-02 -> 2 December 2026 (falls back to the raw value)."""
+    try:
+        parsed = datetime.strptime(iso_date, "%Y-%m-%d")
+        return f"{parsed.day} {parsed.strftime('%B %Y')}"
+    except (TypeError, ValueError):
+        return iso_date or ""
+
+
 def _write_pdf(entry):
-    """Build the PDF for one saved letter: title + company heading,
-    the letter text in paragraphs, footer with the date."""
+    """Build the PDF for one saved letter as a real, professional
+    cover letter: name header, contact line, date, addressee,
+    "Re:" line, greeting, letter paragraphs, closing signature."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
 
     os.makedirs(COVER_LETTERS_PDF_DIR, exist_ok=True)
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("CoverTitle", parent=styles["Title"], fontSize=18, spaceAfter=2)
-    company_style = ParagraphStyle("CoverCompany", parent=styles["Heading2"], fontSize=13, spaceAfter=14)
-    body_style = ParagraphStyle("CoverBody", parent=styles["BodyText"], fontSize=11, leading=16, spaceAfter=10)
+    name_style = ParagraphStyle(
+        "CoverName", parent=styles["Normal"],
+        fontName="Helvetica-Bold", fontSize=20, leading=24,
+        spaceAfter=4,
+    )
+    contact_style = ParagraphStyle(
+        "CoverContact", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=10, leading=13,
+        textColor="#444444", spaceAfter=10,
+    )
+    meta_style = ParagraphStyle(
+        "CoverMeta", parent=styles["Normal"],
+        fontName="Helvetica", fontSize=11, leading=15, spaceAfter=2,
+    )
+    body_style = ParagraphStyle(
+        "CoverBody", parent=styles["BodyText"],
+        fontSize=11, leading=16, spaceAfter=10,
+    )
 
-    def footer(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 9)
-        canvas.drawString(2 * cm, 1.5 * cm, f"Saved on {entry.get('created', '')} — Reachy AI")
-        canvas.restoreState()
+    company = entry.get("company", "") or ""
+    title = entry.get("title", "") or "Cover letter"
+
+    story = [
+        Paragraph("Muhammad Ali Waqas", name_style),
+        Paragraph(
+            "Lahore, Pakistan &middot; muhammadali.work2314@gmail.com &middot; "
+            "linkedin.com/in/muhammad-ali-1ba826348",
+            contact_style,
+        ),
+        HRFlowable(width="100%", thickness=1, color="#888888", spaceAfter=14),
+        Paragraph(_pretty_date(entry.get("created", "")), meta_style),
+        Spacer(1, 10),
+        Paragraph(f"Hiring Team, {company}" if company else "Hiring Team,", meta_style),
+        Paragraph(f"Re: {title}", meta_style),
+        Spacer(1, 10),
+        Paragraph("Dear Hiring Team,", body_style),
+    ]
+    for paragraph in _letter_paragraphs(entry.get("cover_letter", "")):
+        story.append(Paragraph(_escape(paragraph), body_style))
+    story += [
+        Paragraph("Sincerely,", body_style),
+        Paragraph("Muhammad Ali Waqas", body_style),
+    ]
 
     doc = SimpleDocTemplate(
         pdf_path(entry["job_id"]),
         pagesize=A4,
-        leftMargin=2 * cm,
-        rightMargin=2 * cm,
-        topMargin=2 * cm,
+        leftMargin=2.5 * cm,
+        rightMargin=2.5 * cm,
+        topMargin=2.5 * cm,
         bottomMargin=2.5 * cm,
-        title=f"Cover letter — {entry.get('title', '')}",
+        title=f"Cover letter — {title}",
+        author="Muhammad Ali Waqas",
     )
-    story = [
-        Paragraph(entry.get("title", "Cover letter"), title_style),
-        Paragraph(entry.get("company", ""), company_style),
-    ]
-    for block in (entry.get("cover_letter", "") or "").split("\n"):
-        text = block.strip()
-        if text:
-            # Escape the few characters reportlab paragraphs treat as markup.
-            text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            story.append(Paragraph(text, body_style))
-        else:
-            story.append(Spacer(1, 6))
-    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    doc.build(story)
 
 
 def get_cover_letter_pdf_path(job_id):

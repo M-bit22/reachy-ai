@@ -20,8 +20,28 @@ def test_save_creates_a_pdf(tmp_path, monkeypatch):
     pdf = tmp_path / "cover_letters" / "job1.pdf"
     assert pdf.exists()
     assert pdf.read_bytes()[:5] == b"%PDF-"  # a real PDF file, not text
+    # A professional letter (name header, contact line, paragraphs) is
+    # far bigger than the old plain printout.
+    assert len(pdf.read_bytes()) >= 1500
     assert cover_letters.get_cover_letter_pdf_path("job1") == str(pdf)
     assert cover_letters.get_cover_letter_pdf_path("missing-id") is None
+
+
+def test_multi_paragraph_letter_pdf(tmp_path, monkeypatch):
+    _use_tmp_file(tmp_path, monkeypatch)
+    text = (
+        "Dear Hiring Team,\n\n"
+        "I am writing to apply for the Junior AI Engineer role at Elexoft. "
+        "I recently completed my B.S. in Computer Science.\n\n"
+        "I built RAG chatbots with LangChain and Gemini embeddings, and "
+        "a fake-news detector that reached 98.7% accuracy.\n\n"
+        "Sincerely,\nMuhammad Ali Waqas"
+    )
+    save_cover_letter("job1", "Junior AI Engineer", "Elexoft", text, "gemini-3.8-flash")
+    pdf = tmp_path / "cover_letters" / "job1.pdf"
+    assert pdf.exists()
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    assert len(pdf.read_bytes()) >= 1500
 
 
 def test_overwrite_and_update_regenerate_the_pdf(tmp_path, monkeypatch):

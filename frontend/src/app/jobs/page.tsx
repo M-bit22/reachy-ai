@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import {
-  deleteCoverLetter,
-  downloadCoverLetterPdf,
   generateCoverLetter,
   getCoverLetters,
   getDemo,
@@ -37,25 +36,14 @@ export default function JobsPage() {
   const [letterText, setLetterText] = useState("");
   const [copied, setCopied] = useState(false);
   const [savedLetters, setSavedLetters] = useState<SavedCoverLetter[]>([]);
-  const [savedCopiedId, setSavedCopiedId] = useState<string | null>(null);
   const [letterSaved, setLetterSaved] = useState(false);
-  const [savedHighlight, setSavedHighlight] = useState(false);
-  const highlightTimerRef = useRef<number | null>(null);
-  const hashScrolledRef = useRef(false);
   const [category, setCategory] = useState<JobCategory>("ai");
   const agent = useAgent();
+  const router = useRouter();
 
-  /** Smoothly scroll to the Saved cover letters section and ring it
-      with a soft accent pulse for ~2 seconds so the eye finds it. */
-  const scrollToSavedLetters = useCallback(() => {
-    const el = document.getElementById("saved-cover-letters");
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "start" });
-    setSavedHighlight(true);
-    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = window.setTimeout(() => setSavedHighlight(false), 2000);
-  }, []);
-
+  // Saved letters are only needed here for the "Letter saved" badge
+  // on job cards — the letters themselves live on the Cover Letters
+  // page now (see the sidebar).
   const loadSavedLetters = useCallback(async () => {
     try {
       const result = await getCoverLetters();
@@ -89,18 +77,6 @@ export default function JobsPage() {
     window.addEventListener("reach-demo-change", reload);
     return () => window.removeEventListener("reach-demo-change", reload);
   }, [load, loadSavedLetters, category]);
-
-  // Arriving from the sidebar "Cover Letters" link (/jobs#saved-cover-letters):
-  // the section only exists once the saved letters have loaded, so wait
-  // for them, then scroll to it once.
-  useEffect(() => {
-    if (hashScrolledRef.current) return;
-    if (window.location.hash !== "#saved-cover-letters") return;
-    if (savedLetters.length === 0) return;
-    hashScrolledRef.current = true;
-    const timer = window.setTimeout(() => scrollToSavedLetters(), 150);
-    return () => window.clearTimeout(timer);
-  }, [savedLetters, scrollToSavedLetters]);
 
   function changeCategory(cat: JobCategory) {
     setCategory(cat);
@@ -156,16 +132,17 @@ export default function JobsPage() {
       const result = await generateCoverLetter(job.id, job);
       setLetter(result);
       setLetterText(result.cover_letter);
-      // The backend saves the letter AND its PDF on generate, so after
-      // this refresh the new card already has its Download PDF button.
+      // The backend saves the letter AND its PDF on generate, so the
+      // new letter is already on the Cover Letters page.
       await loadSavedLetters();
       agent.setAgentState("delivering");
       setDone("Cover letter generated and saved as a PDF in Saved cover letters.");
       agent.showToast({
-        message: "Your cover letter is now saved in the Cover Letters section — tap to view it.",
-        onAction: scrollToSavedLetters,
-        actionLabel: "View it →",
-        autoDismissMs: 6000,
+        message:
+          "Your cover letter is now saved in the Cover Letters section in the sidebar — tap me and I'll take you there.",
+        onAction: () => router.push("/cover-letters"),
+        actionLabel: "Go there →",
+        autoDismissMs: 8000,
       });
     } catch (err) {
       agent.setAgentState("error");
@@ -173,23 +150,6 @@ export default function JobsPage() {
     } finally {
       setBusyId(null);
     }
-  }
-
-  function viewSavedLetter(saved: SavedCoverLetter) {
-    setLetter({
-      job_id: saved.job_id,
-      title: saved.title,
-      company: saved.company,
-      cover_letter: saved.cover_letter,
-      model: saved.model,
-      sample: false,
-      saved: true,
-    });
-    setLetterText(saved.cover_letter);
-    setCopied(false);
-    setLetterSaved(false);
-    setError("");
-    document.getElementById("letter-editor")?.scrollIntoView({ behavior: "smooth" });
   }
 
   async function saveLetterChanges() {
@@ -202,21 +162,6 @@ export default function JobsPage() {
       window.setTimeout(() => setLetterSaved(false), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the letter.");
-    }
-  }
-
-  async function deleteSavedLetter(saved: SavedCoverLetter) {
-    setError("");
-    try {
-      await deleteCoverLetter(saved.job_id);
-      setSavedLetters((prev) => prev.filter((item) => item.job_id !== saved.job_id));
-      if (letter?.job_id === saved.job_id) {
-        setLetter(null);
-        setLetterText("");
-      }
-      setDone(`Cover letter for ${saved.title} deleted.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the letter.");
     }
   }
 
@@ -359,61 +304,6 @@ export default function JobsPage() {
             </article>
           ))}
         </div>
-
-        {savedLetters.length > 0 && (
-          <div
-            className={`card space${savedHighlight ? " saved-highlight" : ""}`}
-            id="saved-cover-letters"
-          >
-            <h2>Saved cover letters ({savedLetters.length})</h2>
-            <p className="small muted">
-              Every letter you generate is saved here, so you can open it
-              again later — even after leaving this page.
-            </p>
-            <div className="grid two">
-              {savedLetters.map((saved) => (
-                <article key={saved.job_id} className="card space">
-                  <h2>{saved.title}</h2>
-                  <p className="muted">
-                    {saved.company || "Company not stated"}
-                    {saved.created ? ` · ${saved.created}` : ""}
-                  </p>
-                  <div className="row">
-                    <button type="button" className="primary" onClick={() => viewSavedLetter(saved)}>
-                      View
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(saved.cover_letter);
-                        setSavedCopiedId(saved.job_id);
-                        window.setTimeout(() => setSavedCopiedId(null), 3000);
-                      }}
-                    >
-                      {savedCopiedId === saved.job_id ? "Copied" : "Copy"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setError("");
-                        try {
-                          await downloadCoverLetterPdf(saved.job_id);
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : "Could not download the PDF.");
-                        }
-                      }}
-                    >
-                      Download PDF
-                    </button>
-                    <button type="button" onClick={() => deleteSavedLetter(saved)}>
-                      Delete
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
 
         {letter && (
           <div className="card space anim-card" id="letter-editor">
