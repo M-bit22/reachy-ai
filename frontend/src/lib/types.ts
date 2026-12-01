@@ -61,6 +61,9 @@ export type CommentResult = {
     tone: string;
     word_count: number;
     suggested_approach: string;
+    is_question?: boolean;
+    question?: string;
+    post_topic?: string;
   };
   comments: string[];
 };

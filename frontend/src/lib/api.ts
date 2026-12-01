@@ -3,7 +3,7 @@ import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsRes
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
 
-async function request<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, timeoutMs?: number, timeoutMessage?: string): Promise<T> {
   const controller = new AbortController();
   const timer = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
@@ -23,7 +23,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs?: number):
     return res.json() as Promise<T>;
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Request timed out — the backend took too long. Try again.");
+      throw new Error(timeoutMessage || "Request timed out — the backend took too long. Try again.");
     }
     throw err;
   } finally {
@@ -44,10 +44,18 @@ export async function getDrafts(): Promise<{ drafts: Draft[]; count: number }> {
 }
 
 export async function runWorkflow(trendTitle: string | null, demo: boolean, category: TrendCategory = "ai"): Promise<WorkflowResult> {
-  return request("/api/workflow", {
-    method: "POST",
-    body: JSON.stringify({ trend_title: trendTitle, demo, category }),
-  });
+  // 90s timeout: the backend now answers within ~45s (Gemini is
+  // bounded, then the offline template answers), so 90s means the
+  // backend itself is stuck — show a clear message, not a spinner.
+  return request(
+    "/api/workflow",
+    {
+      method: "POST",
+      body: JSON.stringify({ trend_title: trendTitle, demo, category }),
+    },
+    90000,
+    "Draft is taking too long — try again."
+  );
 }
 
 export async function approveDraft(id: string): Promise<Draft> {
@@ -61,10 +69,12 @@ export async function setDraftStatus(id: string, status: string): Promise<Draft>
   });
 }
 
-export async function generateComments(topic: string, postText: string): Promise<CommentResult> {
+export async function generateComments(postText: string): Promise<CommentResult> {
+  // Only the pasted post is sent now — the backend derives the topic
+  // from it and detects a trailing question automatically.
   return request("/api/comments", {
     method: "POST",
-    body: JSON.stringify({ topic, post_text: postText }),
+    body: JSON.stringify({ post_text: postText }),
   });
 }
 

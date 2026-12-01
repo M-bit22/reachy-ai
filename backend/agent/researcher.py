@@ -15,6 +15,7 @@ import json
 import os
 import re
 from datetime import date, datetime
+from urllib.parse import urlparse
 
 try:
     import requests
@@ -197,6 +198,56 @@ def load_sample_trends():
     return rank_trends(trends)
 
 
+# Domains that are never a trend article: social posts, videos, code hosting.
+_SOCIAL_TREND_DOMAINS = (
+    "instagram.com",
+    "facebook.com",
+    "tiktok.com",
+    "youtube.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com/posts",
+    "linkedin.com/feed",
+)
+
+# A trend must look like an article / guide / news, not a job ad or a
+# listing page. Tavily sometimes returns those for "career" queries.
+_JOB_LISTING_TITLE = re.compile(
+    r"(\b\d+\+?\s+[\w\s\-/]{0,50}?\bjobs\b"
+    r"|\bjobs?\s+in\b|\bjob\s+search\b|\bbrowse\s+jobs\b|\bfind\s+jobs\b"
+    r"|\bdeveloper\b.*\b\d+\s*(to|-)\s*\d+\s*years?\b.*\bexperience\b"
+    r"|\b\d+\s*(to|-)\s*\d+\s*years?\s+of\s+experience\b"
+    r"|\bhiring\b.*\bdeveloper\b.*\bexperience\b)",
+    re.IGNORECASE,
+)
+_LISTING_URL = re.compile(r"(/jobs\?|/search|/jobs-in-|/topics\b|/job-search)", re.IGNORECASE)
+
+
+def _is_junk_trend(result):
+    """True when a Tavily result is not a trend article at all.
+
+    Drops social-media posts, job ads / listing pages ("Junior React
+    Developer - 0 to 2 years of experience"), GitHub topics pages,
+    and results with no real title. A real article or guide is kept.
+    """
+    title = (result.get("title") or "").strip()
+    url = (result.get("url") or "").strip()
+    host = urlparse(url).netloc.lower().replace("www.", "") if url else ""
+    if not title or len(title) < 8:
+        return True
+    if title.lower() == host or title.lower().rstrip("/") == host:
+        return True  # title is just a domain, not an article
+    if any(domain in (host + urlparse(url).path.lower()) for domain in _SOCIAL_TREND_DOMAINS):
+        return True
+    if host == "github.com" and "/topics" in urlparse(url).path:
+        return True
+    if _LISTING_URL.search(url):
+        return True
+    if _JOB_LISTING_TITLE.search(title):
+        return True
+    return False
+
+
 def search_tavily(query, api_key, max_results=5):
     """Search Tavily and return a list of trend dicts. Raises on error."""
     if requests is None:
@@ -212,12 +263,14 @@ def search_tavily(query, api_key, max_results=5):
             "time_range": "week",
             "max_results": max_results,
         },
-        timeout=30,
+        timeout=15,
     )
     response.raise_for_status()
     data = response.json()
     trends = []
     for result in data.get("results", []):
+        if _is_junk_trend(result):
+            continue
         trends.append(
             {
                 "title": result.get("title", query),
@@ -257,11 +310,21 @@ def get_today_trends(demo=False, api_key=None, category="ai"):
         queries = cat["query_sets"][date.today().weekday() % len(cat["query_sets"])]
         keywords = cat["keywords"]
     trends = []
-    for query in queries:
+    # Run the queries in PARALLEL with a 15s timeout each (see
+    # search_tavily). Sequentially they could take 3 x 30s = 90s and
+    # stall the whole /api/workflow request behind Tavily.
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _search_one(query):
         try:
-            trends.extend(search_tavily(query, api_key, max_results=3))
+            return search_tavily(query, api_key, max_results=3)
         except Exception as error:  # noqa: BLE001 - live search must not crash the run
             print(f"Tavily search failed for '{query}': {error}")
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for found in pool.map(_search_one, queries):
+            trends.extend(found)
     if not trends:
         print("No live results. Using sample trends instead.")
         return load_sample_trends()

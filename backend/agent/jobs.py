@@ -257,6 +257,78 @@ def _normalize_url(url):
     return f"{parsed.scheme or 'https'}://{host}{path}"
 
 
+# --- Junk-result filter (Piece C) -------------------------------------
+# Tavily returns whatever the web search finds, including Instagram
+# posts, Facebook posts, and job-board SEARCH pages ("17 IoT Engineer
+# Jobs - 30 November, 2026") instead of single job postings. Those are
+# dropped BEFORE scoring, so they never reach the Job Radar page.
+
+# Social / video posts are never a job posting. Note: linkedin.com/jobs
+# (single postings) is FINE — only linkedin.com/posts and /feed are junk.
+_SOCIAL_JOB_DOMAINS = (
+    "instagram.com",
+    "facebook.com",
+    "tiktok.com",
+    "youtube.com",
+    "x.com",
+    "twitter.com",
+    "linkedin.com/posts",
+    "linkedin.com/feed",
+    "linkedin.com/pulse",
+)
+
+# A search-results / listing page, not one job: "17 IoT Engineer Jobs",
+# "25+ Entry Level Data Analyst Jobs", "jobs in Lahore", "job search".
+# The count pattern allows words between the number and "Jobs"
+# ("17 IoT Engineer Jobs"), which a plain "\d+ jobs" would miss.
+_LISTING_TITLE = re.compile(
+    r"(\b\d+\+?\s+[\w\s\-/]{0,50}?\bjobs\b"
+    r"|\bjobs?\s+in\b|\bjob\s+search\b|\bbrowse\s+jobs\b|\bfind\s+jobs\b"
+    r"|\bjob\s+listings?\b|\bsearch\s+results\b)",
+    re.IGNORECASE,
+)
+_LISTING_URL = re.compile(
+    r"(/jobs\?|/jobs\?q=|/search|/jobs-in-|/job-search|/browse-jobs|\?q=)",
+    re.IGNORECASE,
+)
+
+# A job in another country is NOT dropped (remote worldwide roles are
+# fine) — it just loses 15 points, so it sorts below Pakistan/remote
+# roles instead of looking like a top match.
+OTHER_COUNTRIES = (
+    "japan", "usa", "united states", "america", "uk", "united kingdom",
+    "canada", "germany", "france", "india", "uae", "united arab emirates",
+    "australia", "netherlands", "singapore", "saudi arabia", "qatar",
+    "south africa", "bangladesh", "sri lanka", "nepal", "china", "korea",
+)
+_LOCAL_MARKERS = ("pakistan", "lahore", "karachi", "islamabad", "remote")
+
+
+def _is_junk_job(result):
+    """True when a Tavily result is not a single job posting.
+
+    Drops social-media posts, job-board listing/search pages, and
+    results with no real title. A single posting ON Indeed / Rozee /
+    Glassdoor / LinkedIn Jobs is kept — only the search pages go.
+    """
+    title = (result.get("title") or "").strip()
+    url = (result.get("url") or "").strip()
+    parsed = urlparse(url) if url else None
+    host = parsed.netloc.lower().replace("www.", "") if parsed else ""
+    path = (parsed.path or "").lower() if parsed else ""
+    if not title or len(title) < 8:
+        return True
+    if title.lower() == host or title.lower().rstrip("/") == host:
+        return True  # title is just a domain, not a job
+    if any(domain in (host + path) for domain in _SOCIAL_JOB_DOMAINS):
+        return True
+    if _LISTING_URL.search(url):
+        return True
+    if _LISTING_TITLE.search(title):
+        return True
+    return False
+
+
 def _extract_company(title, url):
     """Best-effort company name: 'at X' / '— X' in the title, else the site."""
     title = title or ""
@@ -319,6 +391,13 @@ def score_job(title, summary, category="ai"):
         if re.search(pattern, text):
             score -= penalty
             reasons.append(reason)
+    # Another country and no Pakistan/remote marker: penalise, do not drop.
+    # Word boundaries matter: "usa" must not match "usable".
+    if any(re.search(r"\b" + re.escape(country) + r"\b", text) for country in OTHER_COUNTRIES) and not any(
+        marker in text for marker in _LOCAL_MARKERS
+    ):
+        score -= 15
+        reasons.append("Check location — may not be Pakistan/remote")
     return max(0, min(100, score)), reasons
 
 
@@ -477,7 +556,24 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
                 timeout=15,
             )
             response.raise_for_status()
-            return [parse_job_result(r, query_category) for r in response.json().get("results", [])]
+            raw = response.json().get("results", [])
+            # Drop junk BEFORE scoring: Instagram/Facebook posts and
+            # job-board listing pages are not job postings.
+            kept = [r for r in raw if not _is_junk_job(r)]
+            dropped = len(raw) - len(kept)
+            if dropped:
+                print(f"Tavily job search '{query}': dropped {dropped} junk result(s).")
+            parsed = [parse_job_result(r, query_category) for r in kept]
+            if not parsed and raw:
+                # Never return empty just because the filter was strict:
+                # keep the single best-scored raw result as a fallback.
+                best = max(
+                    (parse_job_result(r, query_category) for r in raw),
+                    key=lambda j: j["match_score"],
+                )
+                print(f"Tavily job search '{query}': filter left nothing, kept best raw result.")
+                parsed = [best]
+            return parsed
         except Exception as error:  # noqa: BLE001 - one bad query must not kill the run
             print(f"Tavily job search failed for '{query}': {error}")
             return []

@@ -155,3 +155,113 @@ def test_cover_letter_timeout_returns_template_fast():
     assert model == "offline-template"
     assert "recently completed" in letter
     assert "currently pursuing" not in letter
+
+
+# --- Junk-result filter (Piece C) ---------------------------------------
+
+def test_instagram_job_result_is_junk():
+    from agent.jobs import _is_junk_job
+
+    assert _is_junk_job(
+        {
+            "title": "Human Capital HR Solutions on Instagram: \"WE'RE HIRING\"",
+            "url": "https://www.instagram.com/p/abc123/",
+        }
+    )
+    assert _is_junk_job(
+        {
+            "title": "Corvit Systems Lahore on Instagram: \"SOC Analyst training\"",
+            "url": "https://instagram.com/corvit/p/xyz/",
+        }
+    )
+
+
+def test_indeed_listing_page_is_junk():
+    from agent.jobs import _is_junk_job
+
+    assert _is_junk_job(
+        {
+            "title": "17 Iot Engineer Jobs - 30 November, 2026 | Indeed Pakistan",
+            "url": "https://pk.indeed.com/jobs?q=iot+engineer",
+        }
+    )
+    assert _is_junk_job(
+        {
+            "title": "25+ Entry Level Data Analyst Jobs, Employment in Lahore",
+            "url": "https://www.indeed.com/jobs?q=data+analyst&l=Lahore",
+        }
+    )
+
+
+def test_single_job_posting_is_kept_even_on_indeed_or_rozee():
+    from agent.jobs import _is_junk_job
+
+    # A single posting ON a job board is fine — only search pages are junk.
+    assert not _is_junk_job(
+        {
+            "title": "Junior AI Engineer at Elexoft",
+            "url": "https://www.indeed.com/viewjob?jk=abc123",
+        }
+    )
+    assert not _is_junk_job(
+        {
+            "title": "Junior AI Agent Builder at Adaptive Teams",
+            "url": "https://adaptiveteams.teamtailor.com/jobs/7361744-junior-ai-agent-builder",
+        }
+    )
+
+
+def test_japan_job_is_penalised_but_kept():
+    japan_score, japan_reasons = score_job(
+        "Junior AI Engineer",
+        "Junior AI engineer in Japan, Python, machine learning.",
+    )
+    remote_score, _ = score_job(
+        "Junior AI Engineer",
+        "Junior AI engineer, remote, Python, machine learning.",
+    )
+    assert japan_score < remote_score
+    assert any("Check location" in r for r in japan_reasons)
+    assert japan_score > 0  # penalised, not dropped
+
+
+def test_search_tavily_jobs_filters_junk_results(monkeypatch):
+    import agent.jobs as jobs
+
+    class _FakeResponse:
+        def __init__(self, results):
+            self._results = results
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"results": self._results}
+
+    class _FakeRequests:
+        def post(self, url, json=None, timeout=None):
+            return _FakeResponse(
+                [
+                    {
+                        "title": "Human Capital HR Solutions on Instagram: \"WE'RE HIRING\"",
+                        "url": "https://www.instagram.com/p/abc/",
+                        "content": "We are hiring!",
+                    },
+                    {
+                        "title": "17 Iot Engineer Jobs - 30 November, 2026 | Indeed Pakistan",
+                        "url": "https://pk.indeed.com/jobs?q=iot",
+                        "content": "17 IoT Engineer Jobs in Pakistan.",
+                    },
+                    {
+                        "title": "Junior Embedded Engineer at PiRails",
+                        "url": "https://pirails.example.com/jobs/embedded-1",
+                        "content": "Junior embedded engineer, firmware, microcontroller, IoT, Lahore.",
+                    },
+                ]
+            )
+
+    monkeypatch.setattr(jobs, "requests", _FakeRequests())
+    found = jobs.search_tavily_jobs("fake-key", category="hardware")
+    titles = [j["title"] for j in found]
+    assert titles == ["Junior Embedded Engineer at PiRails"]
+    assert all("instagram" not in j["url"] for j in found)

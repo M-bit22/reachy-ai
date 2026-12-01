@@ -130,7 +130,10 @@ class StatusRequest(BaseModel):
 
 
 class CommentRequest(BaseModel):
-    topic: str
+    # Only the pasted post is needed now: the topic is derived from it
+    # and a trailing question is detected automatically. `topic` stays
+    # as an optional field so old clients do not break.
+    topic: str = ""
     post_text: str = ""
 
 
@@ -262,11 +265,12 @@ def set_status(draft_id: str, req: StatusRequest, _: bool = Depends(require_toke
 
 @app.post("/api/comments")
 def comments(req: CommentRequest, _: bool = Depends(require_token)):
+    if not (req.post_text or "").strip():
+        raise HTTPException(status_code=400, detail="Paste the post text first.")
     profile = load_profile()
     return generate_comments(
-        req.topic,
-        profile,
         post_text=req.post_text,
+        profile=profile,
         api_key=os.environ.get("GEMINI_API_KEY", "") or None,
         model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
     )
