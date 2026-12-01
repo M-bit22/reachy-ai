@@ -36,6 +36,14 @@ from agent.jobs import (
     refresh_jobs,
     update_job_status,
 )
+from agent.performance import (
+    add_record,
+    delete_record,
+    engagement,
+    load_records,
+    summary,
+    update_record,
+)
 from agent.quality import evaluate_draft
 from agent.researcher import TREND_CATEGORY_LABELS, get_today_trends
 from agent.resumes import (
@@ -158,6 +166,18 @@ class CoverLetterRequest(BaseModel):
 
 class CoverLetterUpdateRequest(BaseModel):
     cover_letter: str = ""
+
+
+class PerformanceRequest(BaseModel):
+    draft_id: str = ""
+    title: str = ""
+    posted_date: str = ""
+    views: int = 0
+    likes: int = 0
+    comments: int = 0
+    reposts: int = 0
+    link: str = ""
+    notes: str = ""
 
 
 @app.get("/health")
@@ -415,6 +435,48 @@ def download_cover_letter_pdf(job_id: str, _: bool = Depends(require_token)):
     if not path:
         raise HTTPException(status_code=404, detail="Cover letter PDF not found.")
     return FileResponse(path, media_type="application/pdf", filename=f"cover-letter-{job_id}.pdf")
+
+
+@app.get("/api/performance")
+def list_performance(_: bool = Depends(require_token)):
+    """Post Performance Tracker: saved post numbers + summary.
+
+    The numbers are pasted by the user after posting on LinkedIn —
+    Reachy has no connection to LinkedIn and cannot read them itself.
+    """
+    records = load_records()
+    with_engagement = [dict(r, engagement=engagement(r)) for r in records]
+    return {
+        "records": with_engagement,
+        "count": len(with_engagement),
+        "summary": summary(with_engagement),
+    }
+
+
+@app.post("/api/performance", status_code=201)
+def create_performance(req: PerformanceRequest, _: bool = Depends(require_token)):
+    """Save the numbers of one posted LinkedIn post."""
+    try:
+        record = add_record(req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return dict(record, engagement=engagement(record))
+
+
+@app.put("/api/performance/{record_id}")
+def update_performance(record_id: str, req: PerformanceRequest, _: bool = Depends(require_token)):
+    """Fix the numbers of a tracked post."""
+    updated = update_record(record_id, req.model_dump())
+    if not updated:
+        raise HTTPException(status_code=404, detail="Performance record not found.")
+    return dict(updated, engagement=engagement(updated))
+
+
+@app.delete("/api/performance/{record_id}")
+def delete_performance(record_id: str, _: bool = Depends(require_token)):
+    if not delete_record(record_id):
+        raise HTTPException(status_code=404, detail="Performance record not found.")
+    return {"deleted": record_id}
 
 
 @app.get("/api/resumes")

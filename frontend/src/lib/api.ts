@@ -1,4 +1,4 @@
-import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
+import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -137,6 +137,33 @@ export async function downloadCoverLetterPdf(id: string): Promise<void> {
   link.download = `cover-letter-${id}.pdf`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export async function getPerformance(): Promise<PerformanceResult> {
+  return request("/api/performance");
+}
+
+export async function addPerformance(
+  data: Omit<PerformanceRecord, "id" | "engagement">
+): Promise<PerformanceRecord> {
+  return request("/api/performance", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updatePerformance(
+  id: string,
+  data: Omit<PerformanceRecord, "id" | "engagement">
+): Promise<PerformanceRecord> {
+  return request(`/api/performance/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deletePerformance(id: string): Promise<{ deleted: string }> {
+  return request(`/api/performance/${id}`, { method: "DELETE" });
 }
 
 export async function getResumes(): Promise<{ resumes: Resume[]; count: number }> {

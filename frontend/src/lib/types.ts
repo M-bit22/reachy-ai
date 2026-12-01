@@ -153,3 +153,34 @@ export type SavedCoverLetter = {
   model: string;
   created: string;
 };
+
+export type PerformanceRecord = {
+  id: string;
+  draft_id: string;
+  title: string;
+  posted_date: string;
+  views: number;
+  likes: number;
+  comments: number;
+  reposts: number;
+  link: string;
+  notes: string;
+  engagement: number;
+};
+
+export type PerformanceSummary = {
+  total_posts: number;
+  total_views: number;
+  total_likes: number;
+  total_comments: number;
+  avg_views: number;
+  avg_engagement: number;
+  best_by_views: PerformanceRecord | null;
+  best_by_engagement: PerformanceRecord | null;
+};
+
+export type PerformanceResult = {
+  records: PerformanceRecord[];
+  count: number;
+  summary: PerformanceSummary;
+};

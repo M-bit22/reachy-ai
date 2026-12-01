@@ -16,6 +16,7 @@ const LINKS: NavLink[] = [
   { href: "/resumes", label: "My Resumes" },
   { href: "/comments", label: "Comment Drafts" },
   { href: "/history", label: "History / Calendar" },
+  { href: "/performance", label: "Performance" },
   { href: "/settings", label: "Settings" },
 ];
 
