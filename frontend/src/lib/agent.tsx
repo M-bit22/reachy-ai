@@ -53,7 +53,17 @@ const SLEEP_AFTER_MS = 10 * 60 * 1000; // 10 minutes of no activity
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type Toast = { message: string; href?: string; label?: string } | null;
+/* A toast can link somewhere (href) or run an action when tapped
+   (onAction, e.g. scroll to a section on the same page). autoDismissMs
+   makes it fade away on its own; without it the toast stays until ×. */
+type Toast = {
+  message: string;
+  href?: string;
+  label?: string;
+  onAction?: () => void;
+  actionLabel?: string;
+  autoDismissMs?: number;
+} | null;
 
 type AgentContextValue = {
   state: AgentState;
@@ -62,6 +72,7 @@ type AgentContextValue = {
   poke: () => void;
   setAgentState: (state: AgentState) => void;
   dismissToast: () => void;
+  showToast: (toast: NonNullable<Toast>) => void;
   /** Runs a draft workflow and drives Reachy through every phase. */
   runWorkflow: <T>(fn: () => Promise<T>) => Promise<T>;
   /** Runs a comment generation and drives Reachy through a short version. */
@@ -79,6 +90,8 @@ export function useAgent(): AgentContextValue {
 export function AgentProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AgentState>("sleeping");
   const [toast, setToast] = useState<Toast>(null);
+  const [toastLeaving, setToastLeaving] = useState(false);
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stateRef = useRef<AgentState>("sleeping");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -129,7 +142,28 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     };
   }, [poke]);
 
-  const dismissToast = useCallback(() => setToast(null), []);
+  const dismissToast = useCallback(() => {
+    // Fade out first, then remove — the .toast-out animation is 0.3s.
+    setToastLeaving(true);
+    if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+    leaveTimerRef.current = setTimeout(() => {
+      setToast(null);
+      setToastLeaving(false);
+    }, 300);
+  }, []);
+
+  const showToast = useCallback((next: NonNullable<Toast>) => {
+    if (leaveTimerRef.current) clearTimeout(leaveTimerRef.current);
+    setToastLeaving(false);
+    setToast(next);
+  }, []);
+
+  // A toast with autoDismissMs fades away on its own after that long.
+  useEffect(() => {
+    if (!toast?.autoDismissMs) return;
+    const timer = setTimeout(() => dismissToast(), toast.autoDismissMs);
+    return () => clearTimeout(timer);
+  }, [toast, dismissToast]);
 
   const runWorkflow = useCallback(
     async <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -197,23 +231,56 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     poke,
     setAgentState,
     dismissToast,
+    showToast,
     runWorkflow,
     runComments,
+  };
+
+  // Tapping a toast with an action runs it (e.g. scroll to a section).
+  const onToastClick = () => {
+    if (!toast?.onAction) return;
+    toast.onAction();
+    dismissToast();
   };
 
   return (
     <AgentContext.Provider value={value}>
       {children}
       {toast && (
-        <div className="toast" role="status">
+        <div
+          className={`toast${toastLeaving ? " toast-out" : ""}${toast.onAction ? " toast-action" : ""}`}
+          role="status"
+          onClick={toast.onAction ? onToastClick : undefined}
+        >
           <span className="toast-dot" aria-hidden="true">✦</span>
           <span>{toast.message}</span>
-          {toast.href && (
-            <Link href={toast.href} onClick={dismissToast} className="toast-link">
-              {toast.label ?? "View →"}
-            </Link>
+          {toast.onAction ? (
+            <button
+              type="button"
+              className="toast-link"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToastClick();
+              }}
+            >
+              {toast.actionLabel ?? "View →"}
+            </button>
+          ) : (
+            toast.href && (
+              <Link href={toast.href} onClick={dismissToast} className="toast-link">
+                {toast.label ?? "View →"}
+              </Link>
+            )
           )}
-          <button type="button" className="toast-close" onClick={dismissToast} aria-label="Dismiss">
+          <button
+            type="button"
+            className="toast-close"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismissToast();
+            }}
+            aria-label="Dismiss"
+          >
             ×
           </button>
         </div>

@@ -17,6 +17,7 @@
 
 * { box-sizing: border-box; }
 
+html { scroll-behavior: smooth; }
 html, body { margin: 0; padding: 0; }
 
 body {
@@ -72,6 +73,21 @@ input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent); }
 }
 .sidebar .logo { font-weight: 700; font-size: 15px; padding: 4px 8px 12px; }
 .sidebar .logo span { color: var(--accent-hover); }
+/* The nav list scrolls on short screens; the Reachy card above and the
+   footer below stay fixed and visible. Thin scrollbar, visible on hover. */
+.sidebar nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.sidebar nav:hover { scrollbar-color: var(--border) transparent; }
+.sidebar nav::-webkit-scrollbar { width: 6px; }
+.sidebar nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar nav::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+.sidebar nav:hover::-webkit-scrollbar-thumb { background: var(--border); }
 .sidebar nav a {
   display: block;
   padding: 8px 10px;
@@ -183,10 +199,22 @@ button:active:not(:disabled) { transform: scale(0.96); }
 
 /* Toast (bottom-right) with View draft link. */
 .toast { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; align-items: center; gap: 10px; max-width: 420px; background: var(--surface-2); border: 1px solid var(--accent); border-radius: 10px; padding: 12px 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); animation: toastIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.toast-action { cursor: pointer; }
+.toast-out { animation: toastOut 0.3s ease-in both; }
 @keyframes toastIn { from { opacity: 0; transform: translateX(40px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes toastOut { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(40px); } }
 .toast-dot { color: var(--green); font-size: 16px; animation: sparkle 1.2s ease-in-out infinite; }
 .toast-link { font-weight: 600; white-space: nowrap; }
+button.toast-link { background: none; border: none; padding: 0; color: var(--accent-hover); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .toast-close { border: none; background: none; color: var(--muted); font-size: 18px; padding: 0 2px; }
+
+/* Saved cover letters section: soft accent ring pulse when jumped to. */
+.saved-highlight { animation: savedPulse 2s ease-out both; }
+@keyframes savedPulse {
+  0% { box-shadow: 0 0 0 0 rgba(94, 106, 210, 0.55); border-color: var(--accent); }
+  70% { box-shadow: 0 0 0 10px rgba(94, 106, 210, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(94, 106, 210, 0); }
+}
 
 /* ================= Reachy, the agent companion (sidebar) ================= */
 .agent { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px 10px 10px; margin: 6px 0 12px; color: var(--text); cursor: pointer; transition: border-color 0.2s ease, transform 0.15s ease; }
@@ -247,6 +275,8 @@ button:active:not(:disabled) { transform: scale(0.96); }
 @keyframes sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
 
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
   .content, .anim-card, .kanban-card, .success, .error, .warn, .toast,
-  .agent-svg, .agent-eye, .agent-zzz, .agent-spark, .live-dot, .skeleton { animation: none !important; }
+  .agent-svg, .agent-eye, .agent-zzz, .agent-spark, .live-dot, .skeleton,
+  .saved-highlight, .sidebar nav { animation: none !important; }
 }

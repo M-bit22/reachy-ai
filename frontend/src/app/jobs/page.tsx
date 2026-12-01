@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import TopBar from "@/components/TopBar";
 import {
   deleteCoverLetter,
@@ -39,8 +39,22 @@ export default function JobsPage() {
   const [savedLetters, setSavedLetters] = useState<SavedCoverLetter[]>([]);
   const [savedCopiedId, setSavedCopiedId] = useState<string | null>(null);
   const [letterSaved, setLetterSaved] = useState(false);
+  const [savedHighlight, setSavedHighlight] = useState(false);
+  const highlightTimerRef = useRef<number | null>(null);
+  const hashScrolledRef = useRef(false);
   const [category, setCategory] = useState<JobCategory>("ai");
   const agent = useAgent();
+
+  /** Smoothly scroll to the Saved cover letters section and ring it
+      with a soft accent pulse for ~2 seconds so the eye finds it. */
+  const scrollToSavedLetters = useCallback(() => {
+    const el = document.getElementById("saved-cover-letters");
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    setSavedHighlight(true);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => setSavedHighlight(false), 2000);
+  }, []);
 
   const loadSavedLetters = useCallback(async () => {
     try {
@@ -75,6 +89,18 @@ export default function JobsPage() {
     window.addEventListener("reach-demo-change", reload);
     return () => window.removeEventListener("reach-demo-change", reload);
   }, [load, loadSavedLetters, category]);
+
+  // Arriving from the sidebar "Cover Letters" link (/jobs#saved-cover-letters):
+  // the section only exists once the saved letters have loaded, so wait
+  // for them, then scroll to it once.
+  useEffect(() => {
+    if (hashScrolledRef.current) return;
+    if (window.location.hash !== "#saved-cover-letters") return;
+    if (savedLetters.length === 0) return;
+    hashScrolledRef.current = true;
+    const timer = window.setTimeout(() => scrollToSavedLetters(), 150);
+    return () => window.clearTimeout(timer);
+  }, [savedLetters, scrollToSavedLetters]);
 
   function changeCategory(cat: JobCategory) {
     setCategory(cat);
@@ -130,9 +156,17 @@ export default function JobsPage() {
       const result = await generateCoverLetter(job.id, job);
       setLetter(result);
       setLetterText(result.cover_letter);
+      // The backend saves the letter AND its PDF on generate, so after
+      // this refresh the new card already has its Download PDF button.
       await loadSavedLetters();
       agent.setAgentState("delivering");
       setDone("Cover letter generated and saved as a PDF in Saved cover letters.");
+      agent.showToast({
+        message: "Your cover letter is now saved in the Cover Letters section — tap to view it.",
+        onAction: scrollToSavedLetters,
+        actionLabel: "View it →",
+        autoDismissMs: 6000,
+      });
     } catch (err) {
       agent.setAgentState("error");
       setError(err instanceof Error ? err.message : "Cover letter failed.");
@@ -327,7 +361,10 @@ export default function JobsPage() {
         </div>
 
         {savedLetters.length > 0 && (
-          <div className="card space">
+          <div
+            className={`card space${savedHighlight ? " saved-highlight" : ""}`}
+            id="saved-cover-letters"
+          >
             <h2>Saved cover letters ({savedLetters.length})</h2>
             <p className="small muted">
               Every letter you generate is saved here, so you can open it
