@@ -20,6 +20,13 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from agent.checker import check_draft
+from agent.cover_letters import (
+    delete_cover_letter,
+    get_cover_letter_pdf_path,
+    load_cover_letters,
+    save_cover_letter,
+    update_cover_letter,
+)
 from agent.github_projects import get_projects
 from agent.jobs import (
     CATEGORY_LABELS,
@@ -147,6 +154,10 @@ class CoverLetterRequest(BaseModel):
     # the job id in the browser no longer exists on the server. When
     # the id is not found, the body job is used instead of a 404.
     job: dict | None = None
+
+
+class CoverLetterUpdateRequest(BaseModel):
+    cover_letter: str = ""
 
 
 @app.get("/health")
@@ -360,6 +371,9 @@ def job_cover_letter(job_id: str, req: CoverLetterRequest | None = None, _: bool
         api_key=os.environ.get("GEMINI_API_KEY", "") or None,
         model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
     )
+    # Save it: before this fix the letter only lived in the response,
+    # so leaving the page lost it. One letter per job id.
+    save_cover_letter(job["id"], job.get("title", ""), job.get("company", ""), letter, model)
     return {
         "job_id": job["id"],
         "title": job.get("title", ""),
@@ -367,7 +381,40 @@ def job_cover_letter(job_id: str, req: CoverLetterRequest | None = None, _: bool
         "cover_letter": letter,
         "model": model,
         "sample": bool(job.get("sample")),
+        "saved": True,
     }
+
+
+@app.get("/api/cover-letters")
+def list_cover_letters_endpoint(_: bool = Depends(require_token)):
+    """Saved cover letters, newest first."""
+    letters = load_cover_letters()
+    return {"cover_letters": letters, "count": len(letters)}
+
+
+@app.put("/api/cover-letters/{job_id}")
+def update_cover_letter_endpoint(job_id: str, req: CoverLetterUpdateRequest, _: bool = Depends(require_token)):
+    """Save edits made to a cover letter in the editor."""
+    updated = update_cover_letter(job_id, req.cover_letter)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Cover letter not found.")
+    return updated
+
+
+@app.delete("/api/cover-letters/{job_id}")
+def delete_cover_letter_endpoint(job_id: str, _: bool = Depends(require_token)):
+    if not delete_cover_letter(job_id):
+        raise HTTPException(status_code=404, detail="Cover letter not found.")
+    return {"deleted": job_id}
+
+
+@app.get("/api/cover-letters/{job_id}/pdf")
+def download_cover_letter_pdf(job_id: str, _: bool = Depends(require_token)):
+    """Download the saved PDF for one cover letter."""
+    path = get_cover_letter_pdf_path(job_id)
+    if not path:
+        raise HTTPException(status_code=404, detail="Cover letter PDF not found.")
+    return FileResponse(path, media_type="application/pdf", filename=f"cover-letter-{job_id}.pdf")
 
 
 @app.get("/api/resumes")

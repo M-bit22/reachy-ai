@@ -1,4 +1,4 @@
-import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, Resume, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
+import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -106,6 +106,37 @@ export async function generateCoverLetter(id: string, job?: Job): Promise<CoverL
     { method: "POST", body: JSON.stringify({ job: job ?? null }) },
     60000
   );
+}
+
+export async function getCoverLetters(): Promise<{ cover_letters: SavedCoverLetter[]; count: number }> {
+  return request("/api/cover-letters");
+}
+
+export async function updateCoverLetter(id: string, text: string): Promise<SavedCoverLetter> {
+  return request(`/api/cover-letters/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ cover_letter: text }),
+  });
+}
+
+export async function deleteCoverLetter(id: string): Promise<{ deleted: string }> {
+  return request(`/api/cover-letters/${id}`, { method: "DELETE" });
+}
+
+export async function downloadCoverLetterPdf(id: string): Promise<void> {
+  // The PDF endpoint needs the token header, so a plain link would
+  // 401 — fetch it with the token, then trigger a browser download.
+  const res = await fetch(`${API_URL}/api/cover-letters/${id}/pdf`, {
+    headers: { "X-Reach-Token": TOKEN },
+  });
+  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `cover-letter-${id}.pdf`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export async function getResumes(): Promise<{ resumes: Resume[]; count: number }> {

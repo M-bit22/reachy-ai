@@ -142,4 +142,14 @@ export type CoverLetterResult = {
   cover_letter: string;
   model: string;
   sample: boolean;
+  saved?: boolean;
+};
+
+export type SavedCoverLetter = {
+  job_id: string;
+  title: string;
+  company: string;
+  cover_letter: string;
+  model: string;
+  created: string;
 };
