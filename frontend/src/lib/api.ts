@@ -1,7 +1,38 @@
-import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
+import type { AuthResponse, AuthUser, CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
+
+/** Accounts (CareerReach AI step 2): every user signs up / logs in
+ *  and gets their own data on the server. The JWT lives in
+ *  localStorage; the backend accepts it as `Authorization: Bearer`.
+ *  Without a JWT the old X-Reach-Token header is sent instead, so
+ *  local dev and the old single-token setup keep working. */
+const TOKEN_KEY = "careerreach-token";
+const USER_KEY = "careerreach-user";
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(USER_KEY);
+    return raw ? (JSON.parse(raw) as AuthUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Headers for one request: the user's JWT when logged in, else the
+ *  legacy shared token. */
+export function authHeaders(): Record<string, string> {
+  const jwt = getStoredToken();
+  if (jwt) return { Authorization: `Bearer ${jwt}` };
+  return { "X-Reach-Token": TOKEN };
+}
 
 async function request<T>(path: string, init?: RequestInit, timeoutMs?: number, timeoutMessage?: string): Promise<T> {
   const controller = new AbortController();
@@ -12,7 +43,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs?: number, 
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        "X-Reach-Token": TOKEN,
+        ...authHeaders(),
         ...(init?.headers || {}),
       },
     });
@@ -137,7 +168,7 @@ export async function downloadCoverLetterPdf(id: string): Promise<void> {
   // The PDF endpoint needs the token header, so a plain link would
   // 401 — fetch it with the token, then trigger a browser download.
   const res = await fetch(`${API_URL}/api/cover-letters/${id}/pdf`, {
-    headers: { "X-Reach-Token": TOKEN },
+    headers: authHeaders(),
   });
   if (!res.ok) throw new Error(`Download failed: ${res.status}`);
   const blob = await res.blob();
@@ -185,7 +216,7 @@ export async function uploadResume(file: File): Promise<Resume> {
   form.append("file", file);
   const res = await fetch(`${API_URL}/api/resumes/upload`, {
     method: "POST",
-    headers: { "X-Reach-Token": TOKEN },
+    headers: authHeaders(),
     body: form,
   });
   if (!res.ok) {
@@ -284,8 +315,52 @@ export async function getProjects(username?: string): Promise<{
   return request(`/api/projects${query}`);
 }
 
-export function resumeDownloadUrl(id: string): string {
-  return `${API_URL}/api/resumes/${id}/download`;
+export async function downloadResume(resume: Resume): Promise<void> {
+  // A plain link cannot send the auth header, so download with
+  // fetch (which sends the JWT or the legacy token) and save the
+  // file from the blob.
+  const res = await fetch(`${API_URL}/api/resumes/${resume.id}/download`, {
+    headers: authHeaders(),
+  });
+  if (!res.ok) throw new Error("Download failed.");
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = resume.filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Sign up / log in. On success the JWT and the user are stored in
+ *  localStorage, so every later request is that user's own data. */
+export async function register(email: string, password: string, name: string): Promise<AuthResponse> {
+  const result = await request<AuthResponse>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ email, password, name }),
+  });
+  window.localStorage.setItem(TOKEN_KEY, result.token);
+  window.localStorage.setItem(USER_KEY, JSON.stringify(result.user));
+  return result;
+}
+
+export async function login(email: string, password: string): Promise<AuthResponse> {
+  const result = await request<AuthResponse>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  window.localStorage.setItem(TOKEN_KEY, result.token);
+  window.localStorage.setItem(USER_KEY, JSON.stringify(result.user));
+  return result;
+}
+
+export function logout(): void {
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.localStorage.removeItem(USER_KEY);
+}
+
+export async function getMe(): Promise<AuthUser> {
+  return request<AuthUser>("/api/auth/me");
 }
 
 export async function getHealth(): Promise<{ status: string }> {

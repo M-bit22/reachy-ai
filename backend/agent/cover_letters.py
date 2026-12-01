@@ -15,10 +15,21 @@ import os
 import re
 from datetime import date, datetime
 
-from agent.store import DATA_DIR, _load_json, _save_json, load_profile
+from agent.store import DATA_DIR, _load_json, _save_json, load_profile, resolve_file
 
 COVER_LETTERS_FILE = os.path.join(DATA_DIR, "cover_letters.json")
 COVER_LETTERS_PDF_DIR = os.path.join(DATA_DIR, "cover_letters")
+
+
+def _cover_letters_file():
+    """cover_letters.json for the current request (own folder when
+    logged in, shared file in legacy mode)."""
+    return resolve_file("cover_letters.json", COVER_LETTERS_FILE)
+
+
+def _cover_letters_pdf_dir():
+    """Per-user folder for the saved PDFs."""
+    return resolve_file("cover_letters", COVER_LETTERS_PDF_DIR)
 
 
 def _safe_job_id(job_id):
@@ -28,7 +39,7 @@ def _safe_job_id(job_id):
 
 
 def pdf_path(job_id):
-    return os.path.join(COVER_LETTERS_PDF_DIR, f"{_safe_job_id(job_id)}.pdf")
+    return os.path.join(_cover_letters_pdf_dir(), f"{_safe_job_id(job_id)}.pdf")
 
 
 def _escape(text):
@@ -100,7 +111,7 @@ def _write_pdf(entry):
     from reportlab.lib.units import cm
     from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
 
-    os.makedirs(COVER_LETTERS_PDF_DIR, exist_ok=True)
+    os.makedirs(_cover_letters_pdf_dir(), exist_ok=True)
     styles = getSampleStyleSheet()
     name_style = ParagraphStyle(
         "CoverName", parent=styles["Normal"],
@@ -183,13 +194,13 @@ def get_cover_letter_pdf_path(job_id):
 
 def load_cover_letters():
     """All saved letters, newest first."""
-    letters = _load_json(COVER_LETTERS_FILE, [])
+    letters = _load_json(_cover_letters_file(), [])
     return sorted(letters, key=lambda letter: letter.get("created", ""), reverse=True)
 
 
 def get_cover_letter(job_id):
     """One saved letter by job id, or None."""
-    for letter in _load_json(COVER_LETTERS_FILE, []):
+    for letter in _load_json(_cover_letters_file(), []):
         if letter.get("job_id") == job_id:
             return letter
     return None
@@ -198,7 +209,7 @@ def get_cover_letter(job_id):
 def save_cover_letter(job_id, title, company, text, model):
     """Save (or overwrite) the letter for one job. One letter per job.
     Also writes (or overwrites) its PDF."""
-    letters = _load_json(COVER_LETTERS_FILE, [])
+    letters = _load_json(_cover_letters_file(), [])
     entry = {
         "job_id": job_id,
         "title": title,
@@ -209,7 +220,7 @@ def save_cover_letter(job_id, title, company, text, model):
     }
     letters = [letter for letter in letters if letter.get("job_id") != job_id]
     letters.append(entry)
-    _save_json(COVER_LETTERS_FILE, letters)
+    _save_json(_cover_letters_file(), letters)
     _write_pdf(entry)
     return entry
 
@@ -217,11 +228,11 @@ def save_cover_letter(job_id, title, company, text, model):
 def update_cover_letter(job_id, text):
     """Replace the text of a saved letter, or None if it does not exist.
     Re-generates the PDF with the new text."""
-    letters = _load_json(COVER_LETTERS_FILE, [])
+    letters = _load_json(_cover_letters_file(), [])
     for letter in letters:
         if letter.get("job_id") == job_id:
             letter["cover_letter"] = text
-            _save_json(COVER_LETTERS_FILE, letters)
+            _save_json(_cover_letters_file(), letters)
             _write_pdf(letter)
             return letter
     return None
@@ -229,11 +240,11 @@ def update_cover_letter(job_id, text):
 
 def delete_cover_letter(job_id):
     """Delete a saved letter and its PDF. True when one was removed."""
-    letters = _load_json(COVER_LETTERS_FILE, [])
+    letters = _load_json(_cover_letters_file(), [])
     kept = [letter for letter in letters if letter.get("job_id") != job_id]
     if len(kept) == len(letters):
         return False
-    _save_json(COVER_LETTERS_FILE, kept)
+    _save_json(_cover_letters_file(), kept)
     path = pdf_path(job_id)
     if os.path.exists(path):
         os.remove(path)

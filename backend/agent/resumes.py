@@ -14,10 +14,23 @@ import re
 import uuid
 from datetime import date
 
-from agent.store import DATA_DIR, _load_json, _save_json
+from agent.store import DATA_DIR, _load_json, _save_json, resolve_file
 
 RESUMES_FILE = os.path.join(DATA_DIR, "resumes.json")
 RESUMES_DIR = os.path.join(DATA_DIR, "resumes")
+
+
+def _resumes_file():
+    """resumes.json for the current request (own folder when logged
+    in, shared file in legacy mode)."""
+    return resolve_file("resumes.json", RESUMES_FILE)
+
+
+def resumes_dir():
+    """Folder holding the uploaded resume files for the current
+    request (own folder when logged in, shared folder in legacy
+    mode)."""
+    return resolve_file("resumes", RESUMES_DIR)
 
 ALLOWED_EXTENSIONS = {".pdf", ".doc", ".docx", ".txt"}
 MAX_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
@@ -35,7 +48,7 @@ def _stored_filename(resume_id, extension):
 
 def list_resumes():
     """Resume metadata, primary first, then newest first."""
-    resumes = _load_json(RESUMES_FILE, [])
+    resumes = _load_json(_resumes_file(), [])
     resumes.sort(key=lambda r: r.get("uploaded_date", ""), reverse=True)
     resumes.sort(key=lambda r: not r.get("is_primary", False))
     return resumes
@@ -53,7 +66,7 @@ def get_resume_path(resume_id):
     resume = get_resume(resume_id)
     if not resume:
         return None
-    path = os.path.join(RESUMES_DIR, resume.get("stored_filename", ""))
+    path = os.path.join(resumes_dir(), resume.get("stored_filename", ""))
     return path if os.path.exists(path) else None
 
 
@@ -72,7 +85,7 @@ def add_resume(filename, size_bytes, note=""):
     if size_bytes <= 0:
         return None, "That file is empty."
     resume_id = str(uuid.uuid4())[:8]
-    resumes = _load_json(RESUMES_FILE, [])
+    resumes = _load_json(_resumes_file(), [])
     resume = {
         "id": resume_id,
         "filename": os.path.basename(filename),
@@ -83,13 +96,13 @@ def add_resume(filename, size_bytes, note=""):
         "note": (note or "")[:200],
     }
     resumes.append(resume)
-    _save_json(RESUMES_FILE, resumes)
+    _save_json(_resumes_file(), resumes)
     return resume, None
 
 
 def set_primary(resume_id):
     """Mark one resume as primary (and unmark the others). Returns resume or None."""
-    resumes = _load_json(RESUMES_FILE, [])
+    resumes = _load_json(_resumes_file(), [])
     found = None
     for resume in resumes:
         resume["is_primary"] = resume.get("id") == resume_id
@@ -97,19 +110,19 @@ def set_primary(resume_id):
             found = resume
     if not found:
         return None
-    _save_json(RESUMES_FILE, resumes)
+    _save_json(_resumes_file(), resumes)
     return found
 
 
 def delete_resume(resume_id):
     """Remove a resume's metadata and its stored file. Returns True when found."""
-    resumes = _load_json(RESUMES_FILE, [])
+    resumes = _load_json(_resumes_file(), [])
     remaining = []
     found = False
     for resume in resumes:
         if resume.get("id") == resume_id:
             found = True
-            path = os.path.join(RESUMES_DIR, resume.get("stored_filename", ""))
+            path = os.path.join(resumes_dir(), resume.get("stored_filename", ""))
             if os.path.exists(path):
                 os.remove(path)
         else:
@@ -120,7 +133,7 @@ def delete_resume(resume_id):
     if remaining and not any(r.get("is_primary") for r in remaining):
         remaining.sort(key=lambda r: r.get("uploaded_date", ""), reverse=True)
         remaining[0]["is_primary"] = True
-    _save_json(RESUMES_FILE, remaining)
+    _save_json(_resumes_file(), remaining)
     return True
 
 

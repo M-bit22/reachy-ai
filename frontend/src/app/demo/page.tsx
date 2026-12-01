@@ -1,7 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import TopBar from "@/components/TopBar";
+
+/** Visiting the tour marks it as seen, so the first-visit welcome
+ *  card on the Dashboard never shows again afterwards. The tour
+ *  itself stays in the sidebar for anyone who wants to replay it. */
+const TOUR_SEEN_KEY = "careerreach-tour-seen";
 
 const STEPS = [
   {
@@ -49,6 +55,10 @@ const STEPS = [
 ];
 
 export default function DemoPage() {
+  useEffect(() => {
+    window.localStorage.setItem(TOUR_SEEN_KEY, "yes");
+  }, []);
+
   return (
     <>
       <TopBar title="How CareerReach AI works" />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import TopBar from "@/components/TopBar";
 import {
   deleteResume,
+  downloadResume,
   getProfileSummary,
   getResumes,
   setPrimaryResume,
@@ -86,24 +87,12 @@ export default function ResumesPage() {
   }
 
   async function download(resume: Resume) {
-    // A plain link cannot send the X-Reach-Token header, so download
-    // with fetch (which sends it) and save the file from the blob.
+    // A plain link cannot send the auth header, so the shared helper
+    // downloads with fetch (JWT or legacy token) and saves the blob.
     setBusyId(resume.id);
     setError("");
     try {
-      const token = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-      const res = await fetch(`${apiUrl}/api/resumes/${resume.id}/download`, {
-        headers: { "X-Reach-Token": token },
-      });
-      if (!res.ok) throw new Error("Download failed.");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = resume.filename;
-      a.click();
-      URL.revokeObjectURL(url);
+      await downloadResume(resume);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Download failed.");
     } finally {

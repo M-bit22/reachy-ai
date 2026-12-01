@@ -2,15 +2,28 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import TopBar from "@/components/TopBar";
 import { getDemo, getDrafts, getStats, getTrends } from "@/lib/api";
 import type { Draft, Stats, Trend } from "@/lib/types";
 
+/** First visit only: the welcome card. Once the user takes the tour
+ *  or skips it, localStorage remembers and the card never shows again
+ *  (the tour itself stays in the sidebar for anyone who forgets). */
+const TOUR_SEEN_KEY = "careerreach-tour-seen";
+
 export default function DashboardPage() {
+  const router = useRouter();
   const [stats, setStats] = useState<Stats | null>(null);
   const [trends, setTrends] = useState<Trend[]>([]);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [error, setError] = useState("");
+  const [showTour, setShowTour] = useState(false);
+
+  function dismissTour() {
+    window.localStorage.setItem(TOUR_SEEN_KEY, "yes");
+    setShowTour(false);
+  }
 
   const load = useCallback(async () => {
     try {
@@ -27,6 +40,9 @@ export default function DashboardPage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching data on mount is this effect's purpose.
     load();
+    if (window.localStorage.getItem(TOUR_SEEN_KEY) !== "yes") {
+      setShowTour(true);
+    }
     window.addEventListener("reach-demo-change", load);
     return () => window.removeEventListener("reach-demo-change", load);
   }, [load]);
@@ -35,6 +51,30 @@ export default function DashboardPage() {
     <>
       <TopBar title="Dashboard" />
       <main className="content space">
+        {showTour && (
+          <div className="card space anim-card">
+            <h2>Welcome to CareerReach AI — new here?</h2>
+            <p className="muted">
+              Take a 1-minute tour: trends, drafts, comments, Job Radar, cover
+              letters, and tracking what worked. Then you are ready to go.
+            </p>
+            <div className="row">
+              <button
+                className="primary"
+                type="button"
+                onClick={() => {
+                  dismissTour();
+                  router.push("/demo");
+                }}
+              >
+                Take the 1-minute tour →
+              </button>
+              <button type="button" onClick={dismissTour}>
+                Skip
+              </button>
+            </div>
+          </div>
+        )}
         <div className="warn">
           Human approval only: this app NEVER posts to LinkedIn. It writes drafts.
           You read it, edit it, and post it yourself.

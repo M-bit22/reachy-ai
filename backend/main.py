@@ -19,6 +19,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from agent.auth import (
+    create_token,
+    decode_token,
+    get_user,
+    register_user,
+    verify_user,
+)
 from agent.checker import check_draft
 from agent.cover_letters import (
     delete_cover_letter,
@@ -47,13 +54,13 @@ from agent.performance import (
 from agent.quality import evaluate_draft
 from agent.researcher import TREND_CATEGORY_LABELS, get_today_trends
 from agent.resumes import (
-    RESUMES_DIR,
     add_resume,
     build_profile_summary,
     delete_resume,
     get_resume,
     get_resume_path,
     list_resumes,
+    resumes_dir,
     set_primary,
 )
 from agent.sheets import append_sheets_row, read_sheets_history
@@ -63,6 +70,7 @@ from agent.store import (
     load_profile,
     save_draft,
     save_profile,
+    set_current_user,
     update_draft_status,
 )
 from agent.workflow import run_workflow
@@ -117,7 +125,25 @@ app.add_middleware(
 @app.middleware("http")
 async def log_requests(request, call_next):
     started = time.time()
-    response = await call_next(request)
+    # Authenticate here (not only in the require_token dependency):
+    # sync endpoints run in a threadpool, and a contextvar set inside
+    # a dependency does NOT survive into the endpoint — each
+    # threadpool call gets a fresh copy of the context. Setting it
+    # here, before call_next, means the endpoint's copy includes the
+    # user, so it reads that user's own data folder. require_token
+    # still enforces the 401 for unauthenticated requests.
+    authorization = request.headers.get("authorization", "")
+    if authorization.startswith("Bearer "):
+        user_id = decode_token(authorization[len("Bearer ") :].strip())
+        set_current_user(user_id)
+    else:
+        set_current_user(None)
+    try:
+        response = await call_next(request)
+    finally:
+        # Never let one request's user leak into the next one: the
+        # per-user data folder is chosen from this contextvar.
+        set_current_user(None)
     logger.info(
         "%s %s -> %s in %.2fs",
         request.method,
@@ -128,10 +154,43 @@ async def log_requests(request, call_next):
     return response
 
 
-def require_token(x_reach_token: str | None = Header(default=None)):
-    if x_reach_token != TOKEN:
-        raise HTTPException(status_code=401, detail="Missing or wrong X-Reach-Token header.")
-    return True
+def require_token(
+    x_reach_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+):
+    """Two ways in, both end up here:
+
+    1. JWT (real users): `Authorization: Bearer <token>`. The token
+       names the user, so this request reads and writes only that
+       user's own folder (set on the contextvar in agent.store).
+    2. Legacy X-Reach-Token (local dev, the old single-token setup,
+       and the existing tests): no user, so the old shared data
+       folder is used, exactly as before.
+
+    Anything else gets the same 401 as before.
+    """
+    if authorization and authorization.startswith("Bearer "):
+        user_id = decode_token(authorization[len("Bearer ") :].strip())
+        if user_id:
+            set_current_user(user_id)
+            return True
+    if x_reach_token == TOKEN:
+        set_current_user(None)
+        return True
+    raise HTTPException(status_code=401, detail="Missing or wrong X-Reach-Token header.")
+
+
+def require_jwt_user(authorization: str | None = Header(default=None)):
+    """Only a real logged-in user (JWT), never the legacy token.
+    Used by /api/auth/me."""
+    if authorization and authorization.startswith("Bearer "):
+        user_id = decode_token(authorization[len("Bearer ") :].strip())
+        if user_id:
+            user = get_user(user_id)
+            if user:
+                set_current_user(user_id)
+                return user
+    raise HTTPException(status_code=401, detail="Log in first.")
 
 
 class DraftRequest(BaseModel):
@@ -229,6 +288,39 @@ def root():
     # FastAPI Cloud's readiness probe hits / — without this it got a
     # 404 and the deployment stayed stuck on "Verifying Readiness".
     return {"status": "ok", "service": "linkedin-reach-agent-v2", "version": "2.0.0"}
+
+
+class AuthRequest(BaseModel):
+    email: str = ""
+    password: str = ""
+    name: str = ""
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(req: AuthRequest):
+    """Sign up. The FIRST account ever created inherits the old
+    shared data (the owner's drafts, jobs, letters and profile);
+    later accounts start empty."""
+    try:
+        user = register_user(req.email, req.password, req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"token": create_token(user), "user": user}
+
+
+@app.post("/api/auth/login")
+def login(req: AuthRequest):
+    """Log in with email + password."""
+    user = verify_user(req.email, req.password)
+    if not user:
+        raise HTTPException(status_code=401, detail="Wrong email or password.")
+    return {"token": create_token(user), "user": user}
+
+
+@app.get("/api/auth/me")
+def me(user: dict = Depends(require_jwt_user)):
+    """Who the current JWT belongs to."""
+    return user
 
 
 @app.get("/api/trends")
@@ -559,8 +651,8 @@ async def upload_resume(file: UploadFile = File(...), _: bool = Depends(require_
     resume, error = add_resume(file.filename or "resume", len(contents))
     if error:
         raise HTTPException(status_code=400, detail=error)
-    os.makedirs(RESUMES_DIR, exist_ok=True)
-    with open(os.path.join(RESUMES_DIR, resume["stored_filename"]), "wb") as f:
+    os.makedirs(resumes_dir(), exist_ok=True)
+    with open(os.path.join(resumes_dir(), resume["stored_filename"]), "wb") as f:
         f.write(contents)
     return resume
 

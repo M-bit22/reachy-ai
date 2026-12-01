@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import AgentCompanion from "@/components/AgentCompanion";
-import { getProfile } from "@/lib/api";
+import { getProfile, getStoredUser, logout } from "@/lib/api";
 
 const LINKS = [
   { href: "/", label: "Dashboard" },
@@ -23,12 +23,19 @@ const LINKS = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   // The footer shows the current user, not a hardcoded name — every
   // user who sets up their profile sees their own name here.
   const [name, setName] = useState("");
   const [headline, setHeadline] = useState("");
+  // Derived during render: a stored user means someone is logged in.
+  // (Only then do we load the profile — otherwise the sidebar would
+  // show the owner's name to a visitor on the login page, because
+  // the legacy token would answer.)
+  const loggedIn = getStoredUser() !== null;
 
   useEffect(() => {
+    if (!loggedIn) return;
     getProfile()
       .then((profile) => {
         setName(profile.name);
@@ -38,7 +45,7 @@ export default function Sidebar() {
         // Offline / backend down: the nav still works, the footer
         // just stays blank until the profile loads.
       });
-  }, []);
+  }, [loggedIn]);
 
   return (
     <aside className="sidebar">
@@ -64,6 +71,21 @@ export default function Sidebar() {
         {headline || "Set up your profile"}
         <br />
         Drafts only. Never auto-posts.
+        {loggedIn && (
+          <>
+            <br />
+            <button
+              type="button"
+              className="toast-link"
+              onClick={() => {
+                logout();
+                router.push("/auth");
+              }}
+            >
+              Log out
+            </button>
+          </>
+        )}
       </div>
     </aside>
   );

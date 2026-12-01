@@ -32,7 +32,7 @@ try:
 except ImportError:  # demo mode uses sample jobs, no requests needed
     requests = None
 
-from agent.store import DATA_DIR, _load_json, _save_json
+from agent.store import DATA_DIR, _load_json, _save_json, resolve_file
 from agent.writer import FALLBACK_MODELS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -52,6 +52,14 @@ else:
     SAMPLE_JOBS_FILE = os.path.join(_BACKEND_DIR, "data", "sample_jobs.json")
 
 JOBS_FILE = os.path.join(DATA_DIR, "jobs.json")
+
+
+def _jobs_file():
+    """jobs.json for the current request — the logged-in user's own
+    folder, or the shared file in legacy mode (tests monkeypatch
+    JOBS_FILE, which still works because resolve_file falls back
+    to it)."""
+    return resolve_file("jobs.json", JOBS_FILE)
 
 JOB_QUERIES = [
     "Junior AI Engineer jobs Pakistan",
@@ -477,14 +485,14 @@ def load_sample_jobs(category="ai"):
 
 def load_jobs(category="ai"):
     """Saved (live) jobs from jobs.json, best first, filtered by category."""
-    jobs = _load_json(JOBS_FILE, [])
+    jobs = _load_json(_jobs_file(), [])
     if category and category != "all":
         jobs = [j for j in jobs if j.get("category", "ai") == category]
     return rank_jobs(jobs, category or "ai")
 
 
 def save_jobs(jobs):
-    _save_json(JOBS_FILE, jobs)
+    _save_json(_jobs_file(), jobs)
 
 
 def get_job(job_id):
@@ -501,7 +509,7 @@ def update_job_status(job_id, status):
     """Set a job's status (new / saved / applied / closed). Returns job or None."""
     if status not in JOB_STATUSES:
         raise ValueError(f"status must be one of {sorted(JOB_STATUSES)}")
-    jobs = _load_json(JOBS_FILE, [])
+    jobs = _load_json(_jobs_file(), [])
     for job in jobs:
         if job.get("id") == job_id:
             job["status"] = status
@@ -590,7 +598,7 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
 def refresh_jobs(api_key, category="ai"):
     """Run a live Tavily search and merge new jobs into jobs.json (dedupe by URL)."""
     fresh = search_tavily_jobs(api_key, category=category)
-    existing = _load_json(JOBS_FILE, [])
+    existing = _load_json(_jobs_file(), [])
     by_url = {_normalize_url(j.get("url", "")): j for j in existing if j.get("url")}
     for job in fresh:
         key = _normalize_url(job.get("url", ""))

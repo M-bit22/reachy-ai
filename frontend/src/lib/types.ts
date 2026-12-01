@@ -202,3 +202,14 @@ export type PerformanceResult = {
   count: number;
   summary: PerformanceSummary;
 };
+
+export type AuthUser = {
+  id: string;
+  email: string;
+  name: string;
+};
+
+export type AuthResponse = {
+  token: string;
+  user: AuthUser;
+};

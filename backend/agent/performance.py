@@ -8,9 +8,15 @@ here, and the app shows totals, averages and which post did best.
 import os
 import uuid
 
-from agent.store import DATA_DIR, _load_json, _save_json
+from agent.store import DATA_DIR, _load_json, _save_json, resolve_file
 
 PERFORMANCE_FILE = os.path.join(DATA_DIR, "performance.json")
+
+
+def _performance_file():
+    """performance.json for the current request (own folder when
+    logged in, shared file in legacy mode)."""
+    return resolve_file("performance.json", PERFORMANCE_FILE)
 
 _NUMBER_FIELDS = ("views", "likes", "comments", "reposts")
 
@@ -57,7 +63,7 @@ def _clean_record(raw):
 
 def load_records():
     """All records, newest first (by posted_date desc)."""
-    records = [_clean_record(r) for r in _load_json(PERFORMANCE_FILE, [])]
+    records = [_clean_record(r) for r in _load_json(_performance_file(), [])]
     records = [r for r in records if r is not None]
     records.sort(key=lambda r: (r["posted_date"], r["id"]), reverse=True)
     return records
@@ -79,7 +85,7 @@ def add_record(data):
     record["id"] = uuid.uuid4().hex[:8]
     records = load_records()
     records.append(record)
-    _save_json(PERFORMANCE_FILE, records)
+    _save_json(_performance_file(), records)
     return record
 
 
@@ -108,7 +114,7 @@ def update_record(record_id, data):
                 record["title"] = _derive_title(patch["post_text"])
             if patch["posted_date"]:
                 record["posted_date"] = patch["posted_date"]
-            _save_json(PERFORMANCE_FILE, records)
+            _save_json(_performance_file(), records)
             return record
     return None
 
@@ -119,7 +125,7 @@ def delete_record(record_id):
     kept = [r for r in records if r["id"] != record_id]
     if len(kept) == len(records):
         return False
-    _save_json(PERFORMANCE_FILE, kept)
+    _save_json(_performance_file(), kept)
     return True
 
 
