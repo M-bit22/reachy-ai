@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -10,6 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { isAlreadyDraftedError } from "@/lib/api";
 
 /**
  * Reachy — the animated agent companion.
@@ -91,6 +93,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AgentState>("sleeping");
   const [toast, setToast] = useState<Toast>(null);
   const [toastLeaving, setToastLeaving] = useState(false);
+  const router = useRouter();
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stateRef = useRef<AgentState>("sleeping");
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -187,13 +190,27 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         scheduleSleep();
         return result;
       } catch (err) {
+        // "Already drafted today" (HTTP 409) is not a failure: the draft
+        // already exists in History. Stay calm (awake, not the worried
+        // error face) and point the user to it instead of alarming them.
+        if (isAlreadyDraftedError(err)) {
+          setAgentState("awake");
+          setToast({
+            message: "You have already created this draft — tap me and I'll take you to the History section.",
+            onAction: () => router.push("/history"),
+            actionLabel: "Go to History →",
+            autoDismissMs: 8000,
+          });
+          scheduleSleep();
+          throw err;
+        }
         setAgentState("error");
         setToast({ message: "That failed — check the backend is running, then try again." });
         scheduleSleep();
         throw err;
       }
     },
-    [scheduleSleep, setAgentState]
+    [router, scheduleSleep, setAgentState]
   );
 
   const runComments = useCallback(

@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "@/components/TopBar";
-import { approveDraft, getDemo, getTrends, runWorkflow } from "@/lib/api";
+import { approveDraft, getDemo, getTrends, isAlreadyDraftedError, runWorkflow } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
 import type { Trend, WorkflowResult } from "@/lib/types";
 
@@ -13,6 +14,10 @@ export default function DraftPage() {
   // ONE editable box only. v1 showed the draft twice (textarea + code block).
   const [editedText, setEditedText] = useState("");
   const [error, setError] = useState("");
+  // Set when the backend says this trend already has a draft today:
+  // not a failure, so it gets a friendly note + History link, never
+  // the red error box (the toast is shown by agent.runWorkflow).
+  const [alreadyDrafted, setAlreadyDrafted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [approved, setApproved] = useState(false);
   const agent = useAgent();
@@ -37,6 +42,7 @@ export default function DraftPage() {
   async function generate() {
     setBusy(true);
     setError("");
+    setAlreadyDrafted(false);
     setApproved(false);
     setResult(null);
     try {
@@ -44,7 +50,13 @@ export default function DraftPage() {
       setResult(data);
       setEditedText(data.draft?.text || "");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Draft generation failed.");
+      // "Already drafted today" is handled by agent.runWorkflow (calm
+      // awake state + toast to History) — never show it as an error.
+      if (isAlreadyDraftedError(err)) {
+        setAlreadyDrafted(true);
+      } else {
+        setError(err instanceof Error ? err.message : "Draft generation failed.");
+      }
     } finally {
       setBusy(false);
     }
@@ -70,6 +82,12 @@ export default function DraftPage() {
           to LinkedIn after you approve.
         </p>
         {error && <div className="error">{error}</div>}
+        {alreadyDrafted && (
+          <div className="success">
+            You have already created this draft today.{" "}
+            <Link href="/history">View in History →</Link>
+          </div>
+        )}
         {approved && <div className="success">Approved. Now copy the draft and post it yourself on LinkedIn.</div>}
 
         <div className="card space">

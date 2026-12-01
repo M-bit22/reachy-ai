@@ -43,6 +43,16 @@ export async function getDrafts(): Promise<{ drafts: Draft[]; count: number }> {
   return request("/api/drafts");
 }
 
+/**
+ * The backend refuses a second draft for the same trend on the same day
+ * (HTTP 409, detail "Already drafted today"). The draft already exists
+ * in History — this is NOT a failure, so callers must not show it as one.
+ * The message survives request() because it throws Error(detail).
+ */
+export function isAlreadyDraftedError(err: unknown): boolean {
+  return err instanceof Error && err.message.toLowerCase().includes("already drafted today");
+}
+
 export async function runWorkflow(trendTitle: string | null, demo: boolean, category: TrendCategory = "ai"): Promise<WorkflowResult> {
   // 90s timeout: the backend now answers within ~45s (Gemini is
   // bounded, then the offline template answers), so 90s means the

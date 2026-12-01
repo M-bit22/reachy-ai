@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "@/components/TopBar";
-import { getDemo, getTrends, runWorkflow } from "@/lib/api";
+import { getDemo, getTrends, isAlreadyDraftedError, runWorkflow } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
 import type { Trend, TrendCategory } from "@/lib/types";
 import { TREND_CATEGORIES } from "@/lib/types";
@@ -11,6 +12,10 @@ export default function TrendsPage() {
   const [trends, setTrends] = useState<Trend[]>([]);
   const [sample, setSample] = useState(true);
   const [error, setError] = useState("");
+  // Set when the backend says this trend already has a draft today:
+  // not a failure, so it gets a friendly note + History link, never
+  // the red error box (the toast is shown by agent.runWorkflow).
+  const [alreadyDrafted, setAlreadyDrafted] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState("");
   const [category, setCategory] = useState<TrendCategory>("ai");
@@ -44,6 +49,7 @@ export default function TrendsPage() {
     setBusy(trend.title);
     setDone("");
     setError("");
+    setAlreadyDrafted(false);
     try {
       const result = await agent.runWorkflow(() => runWorkflow(trend.title, getDemo(), category));
       setDone(
@@ -53,7 +59,14 @@ export default function TrendsPage() {
       );
       load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Draft generation failed.");
+      // "Already drafted today" is handled by agent.runWorkflow (calm
+      // awake state + toast to History) — never show it as an error.
+      if (isAlreadyDraftedError(err)) {
+        setAlreadyDrafted(true);
+        load();
+      } else {
+        setError(err instanceof Error ? err.message : "Draft generation failed.");
+      }
     } finally {
       setBusy(null);
     }
@@ -92,6 +105,12 @@ export default function TrendsPage() {
           ))}
         </div>
         {error && <div className="error">{error}</div>}
+        {alreadyDrafted && (
+          <div className="success">
+            You have already created this draft today.{" "}
+            <Link href="/history">View in History →</Link>
+          </div>
+        )}
         {done && <div className="success">{done}</div>}
         {trends.length === 0 && !error && (
           <div className="grid two">
