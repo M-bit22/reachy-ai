@@ -15,7 +15,7 @@ import os
 import re
 from datetime import date, datetime
 
-from agent.store import DATA_DIR, _load_json, _save_json
+from agent.store import DATA_DIR, _load_json, _save_json, load_profile
 
 COVER_LETTERS_FILE = os.path.join(DATA_DIR, "cover_letters.json")
 COVER_LETTERS_PDF_DIR = os.path.join(DATA_DIR, "cover_letters")
@@ -36,7 +36,7 @@ def _escape(text):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _letter_paragraphs(text):
+def _letter_paragraphs(text, profile_name=""):
     """Split letter text into paragraphs (blank lines separate them),
     and drop a greeting / closing the writer already added — the PDF
     template adds its own "Dear Hiring Team," and "Sincerely," so
@@ -48,9 +48,10 @@ def _letter_paragraphs(text):
     # Drop trailing closing lines ("Sincerely,", "Best regards,",
     # "Kind regards,", the name, ...).
     closings = ("sincerely,", "best regards,", "kind regards,", "regards,", "thank you,")
+    name_prefix = (profile_name or "").strip().lower()
     while lines and (
         lines[-1].lower() in closings
-        or lines[-1].lower().startswith("muhammad ali")
+        or (name_prefix and lines[-1].lower().startswith(name_prefix))
     ):
         lines.pop()
     # Join back, then split on blank lines into real paragraphs.
@@ -76,10 +77,24 @@ def _pretty_date(iso_date):
         return iso_date or ""
 
 
+def _linkedin_short(linkedin):
+    """Full LinkedIn URL -> short form for the contact line
+    ("https://www.linkedin.com/in/name/" -> "linkedin.com/in/name")."""
+    value = (linkedin or "").strip()
+    value = re.sub(r"^https?://", "", value)
+    value = re.sub(r"^www\.", "", value)
+    return value.rstrip("/")
+
+
 def _write_pdf(entry):
     """Build the PDF for one saved letter as a real, professional
     cover letter: name header, contact line, date, addressee,
-    "Re:" line, greeting, letter paragraphs, closing signature."""
+    "Re:" line, greeting, letter paragraphs, closing signature.
+
+    The header comes from the user's profile (data/profile.json),
+    not from a hardcoded name — a different user gets their own
+    name, location, email and LinkedIn in the letter. Empty fields
+    are left out of the contact line, with no dangling "·"."""
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
@@ -106,16 +121,28 @@ def _write_pdf(entry):
         fontSize=11, leading=16, spaceAfter=10,
     )
 
+    profile = load_profile()
+    name = (profile.get("name") or "").strip() or "Cover letter"
+    contact_parts = [
+        part
+        for part in (
+            (profile.get("location") or "").strip(),
+            (profile.get("email") or "").strip(),
+            _linkedin_short(profile.get("linkedin", "")),
+        )
+        if part
+    ]
+    contact_line = " &middot; ".join(_escape(part) for part in contact_parts)
+
     company = entry.get("company", "") or ""
     title = entry.get("title", "") or "Cover letter"
 
     story = [
-        Paragraph("Muhammad Ali Waqas", name_style),
-        Paragraph(
-            "Lahore, Pakistan &middot; muhammadali.work2314@gmail.com &middot; "
-            "linkedin.com/in/muhammad-ali-1ba826348",
-            contact_style,
-        ),
+        Paragraph(_escape(name), name_style),
+    ]
+    if contact_line:
+        story.append(Paragraph(contact_line, contact_style))
+    story += [
         HRFlowable(width="100%", thickness=1, color="#888888", spaceAfter=14),
         Paragraph(_pretty_date(entry.get("created", "")), meta_style),
         Spacer(1, 10),
@@ -124,11 +151,13 @@ def _write_pdf(entry):
         Spacer(1, 10),
         Paragraph("Dear Hiring Team,", body_style),
     ]
-    for paragraph in _letter_paragraphs(entry.get("cover_letter", "")):
+    for paragraph in _letter_paragraphs(
+        entry.get("cover_letter", ""), profile_name=(profile.get("name") or "").strip()
+    ):
         story.append(Paragraph(_escape(paragraph), body_style))
     story += [
         Paragraph("Sincerely,", body_style),
-        Paragraph("Muhammad Ali Waqas", body_style),
+        Paragraph(_escape(name), body_style),
     ]
 
     doc = SimpleDocTemplate(
@@ -139,7 +168,7 @@ def _write_pdf(entry):
         topMargin=2.5 * cm,
         bottomMargin=2.5 * cm,
         title=f"Cover letter — {title}",
-        author="Muhammad Ali Waqas",
+        author=name,
     )
     doc.build(story)
 

@@ -5,9 +5,9 @@ import { AgentProvider } from "@/lib/agent";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LinkedIn Reach Agent",
+  title: "CareerReach AI",
   description:
-    "AI agent that finds live AI trends, writes LinkedIn post drafts in your voice, and checks them. Drafts only — a human approves every post.",
+    "AI agent that finds live career trends, writes LinkedIn post drafts in your voice, drafts cover letters for live jobs, and tracks what worked. Drafts only — a human approves every post.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

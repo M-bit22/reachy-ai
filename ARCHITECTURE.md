@@ -1,4 +1,4 @@
-# Architecture — LinkedIn Reach Agent v2
+# Architecture — CareerReach AI
 
 ## Stack
 

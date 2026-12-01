@@ -154,6 +154,23 @@ export type SavedCoverLetter = {
   created: string;
 };
 
+export type ProjectInput = {
+  name: string;
+  description: string;
+  url: string;
+};
+
+export type Profile = {
+  name: string;
+  headline: string;
+  location: string;
+  email: string;
+  linkedin: string;
+  github: string;
+  skills: string[];
+  projects: ProjectInput[];
+};
+
 export type PerformanceRecord = {
   id: string;
   draft_id: string;

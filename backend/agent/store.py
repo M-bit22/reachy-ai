@@ -58,6 +58,35 @@ def load_profile():
     return _load_json(PROFILE_FILE, {})
 
 
+def _normalize_project(project):
+    """One project, stored with both key spellings so every consumer
+    works: the writer/retrieval read name+summary+github, the setup
+    form reads name+description+url."""
+    summary = (project.get("summary") or project.get("description") or "").strip()
+    link = (project.get("github") or project.get("url") or "").strip()
+    return {
+        "name": (project.get("name") or "").strip(),
+        "summary": summary,
+        "description": summary,
+        "github": link,
+        "url": link,
+    }
+
+
+def save_profile(profile):
+    """Save the user's profile (name, headline, skills, projects...).
+
+    Projects are normalised (see _normalize_project) and empty-named
+    projects are dropped. Returns the saved profile."""
+    profile = dict(profile or {})
+    projects = [_normalize_project(p) for p in (profile.get("projects") or []) if isinstance(p, dict)]
+    profile["projects"] = [p for p in projects if p["name"]]
+    if isinstance(profile.get("skills"), str):
+        profile["skills"] = [s.strip() for s in profile["skills"].split(",") if s.strip()]
+    _save_json(PROFILE_FILE, profile)
+    return profile
+
+
 def load_drafts():
     return _load_json(DRAFTS_FILE, [])
 

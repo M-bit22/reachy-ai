@@ -62,6 +62,7 @@ from agent.store import (
     load_drafts,
     load_profile,
     save_draft,
+    save_profile,
     update_draft_status,
 )
 from agent.workflow import run_workflow
@@ -181,6 +182,43 @@ class PerformanceRequest(BaseModel):
     notes: str = ""
 
 
+class ProfileProject(BaseModel):
+    name: str = ""
+    description: str = ""
+    url: str = ""
+
+
+class ProfileRequest(BaseModel):
+    """What the setup page sends. `headline` is the profile's `title`
+    (kept as `title` in the stored file so the writer and the resume
+    summary keep working). `github` is a username — stored as a full
+    github.com URL when it is not one already."""
+    name: str = ""
+    headline: str = ""
+    location: str = ""
+    email: str = ""
+    linkedin: str = ""
+    github: str = ""
+    skills: list = []
+    projects: list = []
+
+
+def _public_profile(profile):
+    """The stored profile plus a `headline` alias for the frontend."""
+    profile = dict(profile or {})
+    profile["headline"] = profile.get("headline") or profile.get("title", "")
+    return profile
+
+
+def _github_url(value):
+    """A typed GitHub username becomes a full profile URL; a URL (or
+    an empty value) is left alone."""
+    value = (value or "").strip()
+    if not value or "://" in value or "github.com" in value:
+        return value
+    return f"https://github.com/{value}"
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "linkedin-reach-agent-v2", "version": "2.0.0"}
@@ -213,9 +251,9 @@ def trends(demo: bool = True, category: str = "ai", _: bool = Depends(require_to
 
 
 @app.get("/api/projects")
-def projects(_: bool = Depends(require_token)):
+def projects(username: str | None = None, _: bool = Depends(require_token)):
     profile = load_profile()
-    merged = get_projects(profile)
+    merged = get_projects(profile, username=username)
     return {
         "name": profile.get("name"),
         "title": profile.get("title"),
@@ -227,6 +265,34 @@ def projects(_: bool = Depends(require_token)):
         "github_repos": merged["github_repos"],
         "github_live": merged["github_live"],
     }
+
+
+@app.get("/api/profile")
+def get_profile_endpoint(_: bool = Depends(require_token)):
+    """The current user's profile — what drafts, cover letters and
+    the Job Radar score against. Defaults to the shipped profile."""
+    return _public_profile(load_profile())
+
+
+@app.put("/api/profile")
+def update_profile_endpoint(req: ProfileRequest, _: bool = Depends(require_token)):
+    """Save the user's details from the setup page. Name is required.
+    Fields the form does not send (education, voice, seeking, ...)
+    are kept from the stored profile."""
+    if not (req.name or "").strip():
+        raise HTTPException(status_code=400, detail="Name is required.")
+    stored = load_profile()
+    stored["name"] = req.name.strip()
+    stored["title"] = (req.headline or "").strip()
+    stored["headline"] = (req.headline or "").strip()
+    stored["location"] = (req.location or "").strip()
+    stored["email"] = (req.email or "").strip()
+    stored["linkedin"] = (req.linkedin or "").strip()
+    stored["github"] = _github_url(req.github)
+    stored["skills"] = req.skills or []
+    stored["projects"] = req.projects or []
+    saved = save_profile(stored)
+    return _public_profile(saved)
 
 
 @app.post("/api/workflow")

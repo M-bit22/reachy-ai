@@ -1,10 +1,25 @@
 "use client";
 
+import Link from "next/link";
+import { useEffect, useState } from "react";
 import TopBar from "@/components/TopBar";
+import { getProfile } from "@/lib/api";
+import type { Profile } from "@/lib/types";
 
 export default function SettingsPage() {
   // NEXT_PUBLIC_ vars are inlined at build time; no state/effect needed.
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  // The "who this is for" card shows the current user, not a
+  // hardcoded name — every user sees their own details here.
+  const [profile, setProfile] = useState<Profile | null>(null);
+
+  useEffect(() => {
+    getProfile()
+      .then(setProfile)
+      .catch(() => {
+        // Offline / backend down: the rest of Settings still works.
+      });
+  }, []);
 
   return (
     <>
@@ -27,20 +42,34 @@ export default function SettingsPage() {
 
         <div className="card space">
           <h2>Who this is for</h2>
+          {profile ? (
+            <>
+              <p>
+                <strong>{profile.name || "Your name"}</strong>
+                {profile.headline ? ` — ${profile.headline}` : ""}
+                {profile.location ? `, ${profile.location}` : ""}
+              </p>
+              {profile.skills.length > 0 && (
+                <p className="muted">Skills: {profile.skills.join(" · ")}</p>
+              )}
+              <p>
+                {profile.linkedin && (
+                  <a href={profile.linkedin} target="_blank" rel="noreferrer">LinkedIn</a>
+                )}
+                {profile.linkedin && profile.github && " · "}
+                {profile.github && (
+                  <a href={`https://github.com/${profile.github}`} target="_blank" rel="noreferrer">GitHub ({profile.github})</a>
+                )}
+              </p>
+              <p className="muted">
+                Wrong details? Fix them on the <Link href="/setup">My Profile</Link> page.
+              </p>
+            </>
+          ) : (
+            <p className="muted">Loading your profile…</p>
+          )}
           <p>
-            <strong>Muhammad Ali Waqas</strong> — AI Engineer, Lahore, Pakistan
-          </p>
-          <p className="muted">
-            B.S. Computer Science, University of the Punjab, 2022–2026.
-            HCCDA-AI (Huawei), expected December 2026.
-            Seeking an AI Engineer internship or junior role.
-          </p>
-          <p>
-            <a href="https://www.linkedin.com/in/muhammad-ali-1ba826348/" target="_blank" rel="noreferrer">LinkedIn</a>
-            {" · "}
-            <a href="https://github.com/M-bit22" target="_blank" rel="noreferrer">GitHub (M-bit22)</a>
-            {" · "}
-            <a href="https://muhammad-ali-ai.vercel.app/" target="_blank" rel="noreferrer">Portfolio</a>
+            New here? <Link href="/demo">See how CareerReach AI works →</Link>
           </p>
         </div>
 
@@ -48,9 +77,10 @@ export default function SettingsPage() {
           <h2>Real projects only</h2>
           <p className="muted">
             The agent only mentions these real projects. It never invents a company,
-            a job, or a statistic. CryptoInsight · University Policy Q&amp;A · FinWise AI ·
-            TruthLens (98.7% on 7,765 articles) · Gemini Travel Advisor ·
-            Job Application Tracker · SupportPearlz.
+            a job, or a statistic.{" "}
+            {profile && profile.projects.length > 0
+              ? profile.projects.map((p) => p.name).filter(Boolean).join(" · ")
+              : "No projects saved yet — add them on the My Profile page."}
           </p>
         </div>
 

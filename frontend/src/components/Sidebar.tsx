@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import AgentCompanion from "@/components/AgentCompanion";
+import { getProfile } from "@/lib/api";
 
 const LINKS = [
   { href: "/", label: "Dashboard" },
@@ -15,15 +17,33 @@ const LINKS = [
   { href: "/history", label: "History / Calendar" },
   { href: "/performance", label: "Performance" },
   { href: "/settings", label: "Settings" },
+  { href: "/setup", label: "My Profile" },
+  { href: "/demo", label: "Demo / How it works" },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
+  // The footer shows the current user, not a hardcoded name — every
+  // user who sets up their profile sees their own name here.
+  const [name, setName] = useState("");
+  const [headline, setHeadline] = useState("");
+
+  useEffect(() => {
+    getProfile()
+      .then((profile) => {
+        setName(profile.name);
+        setHeadline(profile.headline || profile.location);
+      })
+      .catch(() => {
+        // Offline / backend down: the nav still works, the footer
+        // just stays blank until the profile loads.
+      });
+  }, []);
 
   return (
     <aside className="sidebar">
       <div className="logo">
-        LinkedIn <span>Reach Agent</span>
+        CareerReach <span>AI</span>
       </div>
       {/* Reachy lives in the sidebar, so it is visible on every page. */}
       <AgentCompanion />
@@ -39,9 +59,9 @@ export default function Sidebar() {
         ))}
       </nav>
       <div className="foot">
-        Muhammad Ali Waqas
+        {name || "Your name"}
         <br />
-        AI Engineer, Lahore
+        {headline || "Set up your profile"}
         <br />
         Drafts only. Never auto-posts.
       </div>

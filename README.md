@@ -1,6 +1,6 @@
-# Reachy AI 🤖
+# CareerReach AI 🤖
 
-Meet Reachy — your LinkedIn Reach Agent.
+Meet Reachy — your CareerReach AI agent.
 
 Reachy finds today's trending AI topics with Tavily, ranks them by relevance and freshness, then writes a LinkedIn post draft in your voice, from your real projects only, with Gemini. Every draft is fact-checked, scored 0-100, and revised if it's weak — and it remembers what you already posted, so you never repeat a topic.
 

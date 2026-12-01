@@ -1,4 +1,4 @@
-import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
+import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -205,6 +205,83 @@ export async function deleteResume(id: string): Promise<{ deleted: string }> {
 
 export async function getProfileSummary(): Promise<{ summary: string }> {
   return request("/api/resumes/profile-summary");
+}
+
+/** The user's own details (CareerReach AI step 1: the platform asks
+ *  each user who they are, instead of hardcoding one person).
+ *  The backend stores `title` and project `summary`/`github`; the
+ *  setup form uses `headline` and `description`/`url` — convert here
+ *  so the page never has to know about the stored shape. */
+function githubUsername(value: string): string {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.includes("github.com/")) {
+    return trimmed.split("github.com/")[1].replace(/\/.*$/, "").trim();
+  }
+  return trimmed;
+}
+
+export async function getProfile(): Promise<Profile> {
+  const raw = await request<Record<string, unknown>>("/api/profile");
+  const projects = Array.isArray(raw.projects) ? raw.projects : [];
+  return {
+    name: String(raw.name || ""),
+    headline: String(raw.headline || raw.title || ""),
+    location: String(raw.location || ""),
+    email: String(raw.email || ""),
+    linkedin: String(raw.linkedin || ""),
+    github: githubUsername(String(raw.github || "")),
+    skills: Array.isArray(raw.skills) ? (raw.skills as string[]) : [],
+    projects: projects.map((p) => {
+      const project = p as Record<string, unknown>;
+      return {
+        name: String(project.name || ""),
+        description: String(project.description || project.summary || ""),
+        url: String(project.url || project.github || ""),
+      };
+    }),
+  };
+}
+
+export async function saveProfile(profile: Profile): Promise<Profile> {
+  const saved = await request<Record<string, unknown>>("/api/profile", {
+    method: "PUT",
+    body: JSON.stringify(profile),
+  });
+  // Reuse the same mapping on the way back.
+  const projects = Array.isArray(saved.projects) ? saved.projects : [];
+  return {
+    name: String(saved.name || ""),
+    headline: String(saved.headline || saved.title || ""),
+    location: String(saved.location || ""),
+    email: String(saved.email || ""),
+    linkedin: String(saved.linkedin || ""),
+    github: githubUsername(String(saved.github || "")),
+    skills: Array.isArray(saved.skills) ? (saved.skills as string[]) : [],
+    projects: projects.map((p) => {
+      const project = p as Record<string, unknown>;
+      return {
+        name: String(project.name || ""),
+        description: String(project.description || project.summary || ""),
+        url: String(project.url || project.github || ""),
+      };
+    }),
+  };
+}
+
+export async function getProjects(username?: string): Promise<{
+  name: string;
+  title: string;
+  location: string;
+  linkedin: string;
+  github: string;
+  portfolio: string;
+  projects: { name: string; summary: string; github?: string }[];
+  github_repos: { name: string; url: string; description: string; language: string }[];
+  github_live: boolean;
+}> {
+  const query = username ? `?username=${encodeURIComponent(username)}` : "";
+  return request(`/api/projects${query}`);
 }
 
 export function resumeDownloadUrl(id: string): string {

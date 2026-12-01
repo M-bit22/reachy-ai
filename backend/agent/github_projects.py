@@ -17,6 +17,18 @@ except ImportError:
 USERNAME = "M-bit22"
 
 
+def github_username_from_profile(profile):
+    """Extract a GitHub username from the profile's github URL
+    ("https://github.com/M-bit22" -> "M-bit22"), or None."""
+    github = (profile or {}).get("github", "") or ""
+    if "github.com/" in github:
+        username = github.split("github.com/")[1].strip().strip("/").split("/")[0]
+        return username or None
+    if github and "/" not in github and " " not in github:
+        return github  # already a bare username
+    return None
+
+
 def fetch_github_repos(username=USERNAME, token=None):
     """Return a list of public repos, or [] on any failure."""
     if requests is None:
@@ -48,15 +60,18 @@ def fetch_github_repos(username=USERNAME, token=None):
     return repos
 
 
-def get_projects(profile):
+def get_projects(profile, username=None):
     """Merge profile.json projects with live GitHub repos.
 
     Returns {"projects": [...profile projects...], "github_repos": [...],
     "github_live": bool}. Profile projects are the source of truth for
     what the writer may mention; GitHub repos are extra context.
+    The username comes from the caller (setup page import), else the
+    profile's github URL, else the default.
     """
     token = os.environ.get("GITHUB_TOKEN", "")
-    repos = fetch_github_repos(token=token or None)
+    username = username or github_username_from_profile(profile) or USERNAME
+    repos = fetch_github_repos(username=username, token=token or None)
     return {
         "projects": profile.get("projects", []),
         "github_repos": repos,
