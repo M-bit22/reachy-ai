@@ -7,8 +7,8 @@
 | Frontend | Next.js 16 + React 19 + TypeScript | User choice: Mix A+B. TypeScript catches wrong data shapes (a trend missing a source, a draft missing a score) at build time instead of silently rendering twice, as Streamlit did in v1. |
 | Backend | FastAPI (Python 3.12/3.13) + Uvicorn | Reuses the v1 Python agent code unchanged in spirit; adds a typed API, token auth, and logging. |
 | Styling | Hand-rolled CSS, Linear palette | bg #08090A, surface #101113, border #1F2023, text #F7F8F8, muted #8A8F98, accent indigo #5E6AD2. No Tailwind dependency, so the frontend builds anywhere. |
-| Data | `data/drafts.json`, `data/profile.json`, `data/sample_trends.json` | JSON files, no database to install. Deduped by (trend, date). |
-| Tests | pytest (backend), `next build` + `eslint` (frontend) | 14 backend tests, all demo-mode, no real API calls. |
+| Data | `data/drafts.json`, `data/profile.json`, `data/sample_trends.json`, `data/jobs.json`, `data/sample_jobs.json` | JSON files, no database to install. Deduped by (trend, date) for drafts and by normalised URL for jobs. |
+| Tests | pytest (backend), `next build` + `eslint` (frontend) | 19 backend tests (14 + 5 Job Radar), all demo-mode, no real API calls. |
 
 ## Request flow
 
@@ -28,6 +28,10 @@ Browser (localhost:3000)
   -> POST /api/drafts/{id}/approve     status -> "approved"
   -> POST /api/drafts/{id}/status      draft | approved | scheduled | posted
   -> POST /api/comments {topic, post_text}  analysis + 3 comment drafts
+  -> GET /api/jobs?demo=true|false[&refresh=true]   saved jobs, or SAMPLE jobs in demo mode
+  -> POST /api/jobs/refresh {demo}   Tavily job search now, merge + dedupe by URL
+  -> POST /api/jobs/{id}/status {status}   new | saved | applied | closed
+  -> POST /api/jobs/{id}/cover-letter   tailored cover-letter draft (Gemini or offline template)
   -> GET /api/stats, GET /api/projects, GET /health
 ```
 
@@ -39,8 +43,9 @@ Browser (localhost:3000)
 | 2 Personal knowledge and RAG | GitHub integration; embeddings retrieval; Google Sheets via MCP; post history to avoid repetition | `backend/agent/retrieval.py`, `github_projects.py`, `sheets.py`, `store.py` | Done, with honest labels. Retrieval is **keyword TF-IDF**, not vector embeddings — it is labelled that way in code and UI copy. GitHub: public repos via api.github.com, falls back to `profile.json` offline. Sheets: no direct Sheets API (needs OAuth the user has not set up); supported routes are (a) the v1 MCP server tools `get_post_history` / `save_post_draft` reading the same `drafts.json`, and (b) a `SHEETS_CSV` export file read/appended by `sheets.py`. History dedup: `store.save_draft()` refuses (trend, date) duplicates. |
 | 3 Agentic workflow | Research, topic selection, personalised writing, fact-checking, quality evaluation, conditional revision | `backend/agent/workflow.py`, `quality.py`, `POST /api/workflow` | Done. Steps are returned with status + timing and shown in the Draft page. Revision runs only when quality < 70. |
 | 4 LinkedIn intelligence | Public recruiter posts, analyse, generate comments, human approval | `backend/agent/comments.py`, `POST /api/comments`, frontend `/comments` | Done. Rule-based analysis (intent/tone/topic) + 3 comment drafts. Never auto-comments. |
+| 4b Job Radar | Live junior AI job search, match score, status tracking, tailored cover-letter draft, human applies himself | `backend/agent/jobs.py`, `GET /api/jobs`, `POST /api/jobs/refresh`, `POST /api/jobs/{id}/status`, `POST /api/jobs/{id}/cover-letter`, frontend `/jobs` | Done. Tavily search (5 queries), keyword match score 0-100 with senior/5+ years penalties, dedupe by normalised URL, jobs saved in `data/jobs.json`. Demo mode returns 3 SAMPLE jobs (Adaptive Teams live-checked 2026-11-30, Ad Astra closed 23 Nov 2026, Elite conflicting dates). Cover letter: Gemini 3.8 -> 3.5-lite -> 3.6, or offline template (~200 words, real projects only). Never applies for the user. |
 | 5 Production-ready app | React dashboard, FastAPI backend, Docker, auth, logging/monitoring, ngrok or cloud hosting | `frontend/`, `backend/main.py`, `Dockerfile`s, `docker-compose.yml` | Done except cloud hosting: Docker + token auth + request logging to `backend/logs/app.log` are in. ngrok is a local-testing tool only — never put an ngrok link on a portfolio or LinkedIn. Proper hosting (Vercel for the frontend, a small VPS / Render for the backend) is a deployment step, not code. |
-| 6 Engineering quality | Unit + integration tests, agent evaluation, failure handling, architecture docs, video demo | `backend/tests/` (14 tests), `docs/EVAL.md`, this file | Done except the video demo: tests pass, eval notes written, failure handling documented (503 fallback, offline template, Tavily failure -> sample trends). The video demo must be recorded by the user on his own machine (screen + mic) — an agent cannot record it for him. |
+| 6 Engineering quality | Unit + integration tests, agent evaluation, failure handling, architecture docs, video demo | `backend/tests/` (19 tests), `docs/EVAL.md`, this file | Done except the video demo: tests pass, eval notes written, failure handling documented (503 fallback, offline template, Tavily failure -> sample trends). The video demo must be recorded by the user on his own machine (screen + mic) — an agent cannot record it for him. |
 
 ## Failure handling
 

@@ -1,4 +1,4 @@
-import type { CommentResult, Draft, Stats, Trend, WorkflowResult } from "./types";
+import type { CommentResult, CoverLetterResult, Draft, Job, JobsResult, Stats, Trend, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -54,6 +54,28 @@ export async function generateComments(topic: string, postText: string): Promise
     method: "POST",
     body: JSON.stringify({ topic, post_text: postText }),
   });
+}
+
+export async function getJobs(demo: boolean, refresh = false): Promise<JobsResult> {
+  return request(`/api/jobs?demo=${demo}&refresh=${refresh}`);
+}
+
+export async function refreshJobs(demo: boolean): Promise<JobsResult> {
+  return request("/api/jobs/refresh", {
+    method: "POST",
+    body: JSON.stringify({ demo }),
+  });
+}
+
+export async function setJobStatus(id: string, status: string): Promise<Job> {
+  return request(`/api/jobs/${id}/status`, {
+    method: "POST",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function generateCoverLetter(id: string): Promise<CoverLetterResult> {
+  return request(`/api/jobs/${id}/cover-letter`, { method: "POST" });
 }
 
 export async function getHealth(): Promise<{ status: string }> {

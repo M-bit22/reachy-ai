@@ -64,3 +64,38 @@ export type CommentResult = {
   };
   comments: string[];
 };
+
+export type Job = {
+  id: string;
+  title: string;
+  company: string;
+  url: string;
+  source: string;
+  location: string;
+  salary: string;
+  published_date: string;
+  summary: string;
+  found_date: string;
+  match_score: number;
+  match_reasons: string[];
+  status: "new" | "saved" | "applied" | "closed";
+  sample: boolean;
+  note?: string;
+};
+
+export type JobsResult = {
+  demo: boolean;
+  sample: boolean;
+  jobs: Job[];
+  count: number;
+  note: string;
+};
+
+export type CoverLetterResult = {
+  job_id: string;
+  title: string;
+  company: string;
+  cover_letter: string;
+  model: string;
+  sample: boolean;
+};

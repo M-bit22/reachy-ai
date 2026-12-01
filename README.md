@@ -6,6 +6,10 @@ Reachy finds today's trending AI topics with Tavily, ranks them by relevance and
 
 It also drafts comments for recruiters' posts, so you get seen by their network too.
 
+**Job Radar** (new page, left sidebar) searches live job listings for
+junior AI roles, scores each one against your real skills and projects,
+and drafts a cover letter for the job you pick. It never applies for you.
+
 Built with Next.js + TypeScript, FastAPI, Tavily, Gemini, and MCP. Reachy sleeps when you're idle, wakes up when you click Generate, and smiles when your draft is delivered.
 
 Drafts only. Human approval only. It never posts, likes, or comments for you.
@@ -109,8 +113,9 @@ FastAPI backend (localhost:8000, Python)
         |  agent/quality.py     quality score 0-100
         |  agent/workflow.py    Research -> Write -> Check -> Quality -> Revise? -> Ready
         |  agent/store.py       drafts.json, deduped by (trend, date)
+        |  agent/jobs.py        Job Radar: Tavily job search, match score, cover letters
         |  agent/sheets.py      Google Sheets history via MCP or CSV export
-data/drafts.json, data/profile.json, data/sample_trends.json
+data/drafts.json, data/profile.json, data/sample_trends.json, data/jobs.json, data/sample_jobs.json
 ```
 
 Full detail: see `ARCHITECTURE.md`. Agent evaluation notes: see `docs/EVAL.md`.
@@ -168,7 +173,26 @@ npm run dev
 ```
 
 Open http://localhost:3000. Pages: Dashboard, Trends, Draft Post,
-Comment Drafts, History / Calendar (Kanban), Settings.
+Job Radar, Comment Drafts, History / Calendar (Kanban), Settings.
+
+## Job Radar — how to use it (simple English)
+
+1. Open the **Job Radar** page (left sidebar).
+2. Turn **Demo mode Off** for live jobs. In demo mode you see 3 SAMPLE jobs only.
+3. Click **Refresh jobs**. Reachy searches Tavily for junior AI roles
+   (Pakistan / remote / Lahore) and shows the best match first, with a
+   score out of 100 and small tags saying why it matches (for example
+   "Mentions Python", "Junior role", "Remote").
+4. Click **View job** to open the listing on the job site.
+5. Click **Save**, **Applied**, or **Closed** to track that job.
+6. Click **Cover letter** on a job you like. Reachy writes a draft
+   (~200 words) with your real projects only. Edit it, copy it, then
+   **apply yourself on the job site**. Reachy never applies for you.
+
+Warning: a job listing can close without warning. The sample jobs show
+this on purpose — Ad Astra closed on 23 Nov 2026, and Elite IT Team has
+conflicting dates. Always check the Apply button on the job site itself
+before trusting a listing.
 
 ### 4. Demo run (no keys, no browser)
 
@@ -187,8 +211,9 @@ cd linkedin-reach-agent-v3\backend
 python -m pytest -q
 ```
 
-14 tests: checker, quality eval, ranking, retrieval, store dedup,
-workflow, and API integration — all in demo mode, no real API calls.
+19 tests: checker, quality eval, ranking, retrieval, store dedup,
+workflow, Job Radar scoring/dedup/status/cover letter, and API integration
+— all in demo mode, no real API calls.
 
 ## Docker
 
@@ -211,7 +236,7 @@ Comment Drafts page only as a starting point.
 - `frontend/` — Next.js 16 + React 19 + TypeScript, Linear dark shell
 - `backend/main.py` — FastAPI app, token auth, request logging
 - `backend/agent/` — researcher, writer, checker, quality, retrieval, workflow, store, sheets, github_projects
-- `backend/tests/` — pytest tests (14)
+- `backend/tests/` — pytest tests (14 + 5 Job Radar = 19)
 - `data/` — profile.json, sample_trends.json, drafts.json
 - `docs/EVAL.md` — agent evaluation notes
 - `ARCHITECTURE.md` — full architecture + phase map
