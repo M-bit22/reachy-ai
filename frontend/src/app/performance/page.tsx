@@ -15,7 +15,7 @@ function today(): string {
 }
 
 type FormData = {
-  title: string;
+  post_text: string;
   posted_date: string;
   views: number;
   likes: number;
@@ -27,7 +27,7 @@ type FormData = {
 
 function emptyForm(): FormData {
   return {
-    title: "",
+    post_text: "",
     posted_date: today(),
     views: 0,
     likes: 0,
@@ -43,6 +43,7 @@ export default function PerformancePage() {
   const [summary, setSummary] = useState<PerformanceSummary | null>(null);
   const [form, setForm] = useState<FormData>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [saving, setSaving] = useState(false);
@@ -75,8 +76,8 @@ export default function PerformancePage() {
   }
 
   async function onSubmit() {
-    if (!form.title.trim() || !form.posted_date) {
-      setError("Title and posted date are needed.");
+    if (!form.post_text.trim() || !form.posted_date) {
+      setError("Paste your post text and pick the posted date.");
       return;
     }
     setSaving(true);
@@ -104,7 +105,7 @@ export default function PerformancePage() {
 
   function onEdit(record: PerformanceRecord) {
     setForm({
-      title: record.title,
+      post_text: record.post_text || "",
       posted_date: record.posted_date,
       views: record.views,
       likes: record.likes,
@@ -187,16 +188,17 @@ export default function PerformancePage() {
         <div className="card space" id="performance-form">
           <h2>{editingId ? "Edit post numbers" : "Add your post numbers"}</h2>
           <p className="small muted">
-            After you post on LinkedIn, open the post, read its numbers and
-            paste them here.
+            After you post on LinkedIn, paste the full text of the post
+            here, then its numbers. The title is taken from the first
+            line of your post.
           </p>
-          <label htmlFor="perf-title">Title / topic</label>
-          <input
-            id="perf-title"
-            type="text"
-            value={form.title}
-            onChange={(e) => setField("title", e.target.value)}
-            placeholder="e.g. AI agents need production evals, not just demos"
+          <label htmlFor="perf-post">Paste your LinkedIn post</label>
+          <textarea
+            id="perf-post"
+            rows={5}
+            value={form.post_text}
+            onChange={(e) => setField("post_text", e.target.value)}
+            placeholder="Paste the full text of the post you published on LinkedIn…"
           />
           <label htmlFor="perf-date">Posted date</label>
           <input
@@ -248,6 +250,10 @@ export default function PerformancePage() {
             </div>
           </div>
           <label htmlFor="perf-link">LinkedIn post link (optional)</label>
+          <p className="small muted">
+            Paste the link to your post here — the “View on LinkedIn ↗”
+            button on the saved post will open this link.
+          </p>
           <input
             id="perf-link"
             type="text"
@@ -295,6 +301,27 @@ export default function PerformancePage() {
                   Posted {record.posted_date} · {record.views.toLocaleString()} views ·{" "}
                   {record.likes} likes · {record.comments} comments · {record.reposts} reposts
                 </p>
+                {record.post_text && (
+                  <>
+                    <p className="small muted" style={{ whiteSpace: "pre-wrap" }}>
+                      {expandedId === record.id || record.post_text.length <= 200
+                        ? record.post_text
+                        : `${record.post_text.slice(0, 200)}…`}
+                    </p>
+                    {record.post_text.length > 200 && (
+                      <div className="row">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedId(expandedId === record.id ? null : record.id)
+                          }
+                        >
+                          {expandedId === record.id ? "Show less" : "Read full post"}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
                 {record.notes && <p className="small muted">{record.notes}</p>}
                 <div className="row">
                   {record.link && (

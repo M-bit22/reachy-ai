@@ -116,3 +116,36 @@ def test_add_without_title_or_date_raises(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         add_record({"title": "   ", "posted_date": "2026-12-01"})
     assert load_records() == []  # nothing was saved
+
+
+def test_title_is_derived_from_pasted_post(tmp_path, monkeypatch):
+    _use_tmp_file(tmp_path, monkeypatch)
+    saved = add_record(
+        {
+            "post_text": "\nAI agents need production evals, not just demos\n\nShipping an agent is different from building a demo.",
+            "posted_date": "2026-12-01",
+            "views": 50,
+        }
+    )
+    assert saved["title"] == "AI agents need production evals, not just demos"
+    assert saved["post_text"].startswith("AI agents need production evals")
+    assert load_records()[0]["title"] == saved["title"]
+
+
+def test_long_first_line_is_truncated_to_80_chars(tmp_path, monkeypatch):
+    _use_tmp_file(tmp_path, monkeypatch)
+    long_line = "A" * 120
+    saved = add_record(
+        {"post_text": f"{long_line}\nSecond line.", "posted_date": "2026-12-01"}
+    )
+    assert saved["title"] == "A" * 80 + "…"
+    assert len(saved["title"]) == 81
+
+
+def test_add_with_neither_post_text_nor_title_raises(tmp_path, monkeypatch):
+    _use_tmp_file(tmp_path, monkeypatch)
+    with pytest.raises(ValueError):
+        add_record({"posted_date": "2026-12-01", "views": 10})
+    with pytest.raises(ValueError):
+        add_record({"post_text": "   \n  ", "posted_date": "2026-12-01"})
+    assert load_records() == []  # nothing was saved

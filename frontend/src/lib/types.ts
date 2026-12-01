@@ -158,6 +158,7 @@ export type PerformanceRecord = {
   id: string;
   draft_id: string;
   title: string;
+  post_text: string;
   posted_date: string;
   views: number;
   likes: number;

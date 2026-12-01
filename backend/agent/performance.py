@@ -24,6 +24,18 @@ def _clean_number(value):
     return max(0, number)
 
 
+def _derive_title(post_text):
+    """Title from the pasted post: its first non-empty line, max 80 chars."""
+    first_line = ""
+    for line in str(post_text or "").splitlines():
+        if line.strip():
+            first_line = line.strip()
+            break
+    if len(first_line) > 80:
+        return first_line[:80] + "…"
+    return first_line
+
+
 def _clean_record(raw):
     """Return a full record dict with defaults, or None if not a dict."""
     if not isinstance(raw, dict):
@@ -32,6 +44,7 @@ def _clean_record(raw):
         "id": str(raw.get("id") or "")[:16],
         "draft_id": str(raw.get("draft_id") or ""),
         "title": str(raw.get("title") or "").strip(),
+        "post_text": str(raw.get("post_text") or "").strip(),
         "posted_date": str(raw.get("posted_date") or "").strip(),
         "views": _clean_number(raw.get("views", 0)),
         "likes": _clean_number(raw.get("likes", 0)),
@@ -51,10 +64,16 @@ def load_records():
 
 
 def add_record(data):
-    """Add a record. Raises ValueError when title or posted_date is missing."""
+    """Add a record. The title is derived from the pasted post text when
+    no explicit title is given. Raises ValueError when there is neither
+    a title nor post text, or when posted_date is missing."""
     record = _clean_record(data or {})
-    if not record or not record["title"]:
-        raise ValueError("Title is required.")
+    if not record:
+        raise ValueError("Title or post text is required.")
+    if not record["title"]:
+        record["title"] = _derive_title(record["post_text"])
+    if not record["title"]:
+        raise ValueError("Title or post text is required.")
     if not record["posted_date"]:
         raise ValueError("Posted date is required.")
     record["id"] = uuid.uuid4().hex[:8]
@@ -79,8 +98,14 @@ def update_record(record_id, data):
             for field in _NUMBER_FIELDS:
                 if field in (data or {}):
                     record[field] = patch[field]
+            if "post_text" in (data or {}):
+                record["post_text"] = patch["post_text"]
             if patch["title"]:
                 record["title"] = patch["title"]
+            elif "post_text" in (data or {}) and patch["post_text"]:
+                # The pasted post changed and no new title was given:
+                # re-derive the title from the new post text.
+                record["title"] = _derive_title(patch["post_text"])
             if patch["posted_date"]:
                 record["posted_date"] = patch["posted_date"]
             _save_json(PERFORMANCE_FILE, records)

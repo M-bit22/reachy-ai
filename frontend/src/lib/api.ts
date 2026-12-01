@@ -154,7 +154,7 @@ export async function getPerformance(): Promise<PerformanceResult> {
 }
 
 export async function addPerformance(
-  data: Omit<PerformanceRecord, "id" | "engagement">
+  data: Omit<PerformanceRecord, "id" | "engagement" | "title">
 ): Promise<PerformanceRecord> {
   return request("/api/performance", {
     method: "POST",
@@ -164,7 +164,7 @@ export async function addPerformance(
 
 export async function updatePerformance(
   id: string,
-  data: Omit<PerformanceRecord, "id" | "engagement">
+  data: Omit<PerformanceRecord, "id" | "engagement" | "title">
 ): Promise<PerformanceRecord> {
   return request(`/api/performance/${id}`, {
     method: "PUT",

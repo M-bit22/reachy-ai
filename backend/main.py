@@ -171,6 +171,7 @@ class CoverLetterUpdateRequest(BaseModel):
 class PerformanceRequest(BaseModel):
     draft_id: str = ""
     title: str = ""
+    post_text: str = ""
     posted_date: str = ""
     views: int = 0
     likes: int = 0
