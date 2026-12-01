@@ -8,8 +8,12 @@ comments themselves. This app NEVER comments automatically.
 """
 import re
 
-from agent.writer import generate_comment
-
+# NOTE: agent.writer is imported LAZILY inside generate_comments(),
+# not at the top of this file. The top-level import caused
+# "ImportError: cannot import name 'generate_comments' from partially
+# initialized module 'agent.comments' (circular import)" on FastAPI
+# Cloud (deployment fc32c3e, 2026-12-02) and killed the whole app at
+# startup. Lazy import keeps this module loadable in any order.
 HIRING_WORDS = ["hiring", "we are hiring", "open role", "looking for", "join our team", "vacancy"]
 CELEBRATION_WORDS = [
     "milestone", "completed", "successfully completed", "trainee program",
@@ -118,6 +122,11 @@ def generate_comments(topic=None, profile=None, post_text="", api_key=None, mode
     """
     if profile is None:
         profile = {}
+    # Lazy import: see the note at the top of this file. Importing
+    # writer at module level made this module fail to load on
+    # FastAPI Cloud (circular import, deployment fc32c3e).
+    from agent.writer import generate_comment
+
     text = post_text or topic or ""
     analysis = analyse_recruiter_post(text)
     comments = generate_comment(

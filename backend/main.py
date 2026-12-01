@@ -20,7 +20,6 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from agent.checker import check_draft
-from agent.comments import generate_comments
 from agent.github_projects import get_projects
 from agent.jobs import (
     CATEGORY_LABELS,
@@ -267,6 +266,11 @@ def set_status(draft_id: str, req: StatusRequest, _: bool = Depends(require_toke
 def comments(req: CommentRequest, _: bool = Depends(require_token)):
     if not (req.post_text or "").strip():
         raise HTTPException(status_code=400, detail="Paste the post text first.")
+    # Lazy import: agent.comments used to be imported at the top of
+    # this file and that crashed the whole app on FastAPI Cloud with a
+    # circular-import error (deployment fc32c3e, 2026-12-02).
+    from agent.comments import generate_comments
+
     profile = load_profile()
     return generate_comments(
         post_text=req.post_text,
