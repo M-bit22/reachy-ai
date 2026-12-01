@@ -455,7 +455,15 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
         cat = JOB_CATEGORIES.get(category or "ai", JOB_CATEGORIES["ai"])
         queries = [(q, category or "ai") for q in cat["queries"]]
     jobs = []
-    for query, query_category in queries:
+    # Run the Tavily queries in PARALLEL, not one by one. Before this
+    # fix they ran sequentially with a 30s timeout each, so the first
+    # search in a new category (e.g. Hardware) could take 2-3 minutes
+    # after a cold backend start — while the page showed grey boxes
+    # that looked like endless loading. 4 workers, 15s per query.
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _search_one(query_cat):
+        query, query_category = query_cat
         try:
             response = requests.post(
                 "https://api.tavily.com/search",
@@ -466,13 +474,17 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
                     "time_range": "month",
                     "max_results": max_results,
                 },
-                timeout=30,
+                timeout=15,
             )
             response.raise_for_status()
-            for result in response.json().get("results", []):
-                jobs.append(parse_job_result(result, query_category))
+            return [parse_job_result(r, query_category) for r in response.json().get("results", [])]
         except Exception as error:  # noqa: BLE001 - one bad query must not kill the run
             print(f"Tavily job search failed for '{query}': {error}")
+            return []
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for found in pool.map(_search_one, queries):
+            jobs.extend(found)
     return rank_jobs(dedupe_jobs(jobs), category or "ai")
 
 

@@ -27,6 +27,7 @@ export default function JobsPage() {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [letter, setLetter] = useState<CoverLetterResult | null>(null);
   const [letterText, setLetterText] = useState("");
@@ -36,6 +37,7 @@ export default function JobsPage() {
 
   const load = useCallback(async (cat: JobCategory = "ai") => {
     try {
+      setLoading(true);
       setError("");
       const result = await getJobs(getDemo(), false, cat);
       setJobs(result.jobs);
@@ -43,6 +45,8 @@ export default function JobsPage() {
       setNote(result.note);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Backend not reachable.");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -171,9 +175,20 @@ export default function JobsPage() {
             </button>
           ))}
         </div>
-        {jobs.length === 0 && !error && (
+        {jobs.length === 0 && loading && (
           <div className="grid two">
             {[0, 1, 2].map((i) => (<div key={i} className="skeleton" />))}
+          </div>
+        )}
+        {jobs.length === 0 && !loading && !error && (
+          <div className="card space">
+            <h2>No jobs saved in this category yet</h2>
+            <p className="muted">
+              You have not searched this category before, so there is
+              nothing saved here yet. Click <strong>Refresh jobs</strong> to
+              search live — the first search can take about 30 seconds
+              because the backend wakes up from sleep, then it is fast.
+            </p>
           </div>
         )}
         <div className="grid two">
