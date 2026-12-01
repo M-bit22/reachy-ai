@@ -65,6 +65,45 @@ export type CommentResult = {
   comments: string[];
 };
 
+export type JobCategory =
+  | "all"
+  | "ai"
+  | "software"
+  | "hardware"
+  | "data"
+  | "web"
+  | "devops"
+  | "cybersecurity";
+
+export const JOB_CATEGORIES: { value: JobCategory; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "ai", label: "AI & ML" },
+  { value: "software", label: "Software" },
+  { value: "hardware", label: "Hardware & Embedded" },
+  { value: "data", label: "Data" },
+  { value: "web", label: "Web & Mobile" },
+  { value: "devops", label: "DevOps & Cloud" },
+  { value: "cybersecurity", label: "Cybersecurity" },
+];
+
+export type TrendCategory = "all" | "ai" | "software" | "hardware";
+
+export const TREND_CATEGORIES: { value: TrendCategory; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "ai", label: "AI" },
+  { value: "software", label: "Software" },
+  { value: "hardware", label: "Hardware" },
+];
+
+export type Resume = {
+  id: string;
+  filename: string;
+  uploaded_date: string;
+  size: number;
+  is_primary: boolean;
+  note?: string;
+};
+
 export type Job = {
   id: string;
   title: string;
@@ -81,6 +120,7 @@ export type Job = {
   status: "new" | "saved" | "applied" | "closed";
   sample: boolean;
   note?: string;
+  category?: string;
 };
 
 export type JobsResult = {
@@ -89,6 +129,7 @@ export type JobsResult = {
   jobs: Job[];
   count: number;
   note: string;
+  category?: string;
 };
 
 export type CoverLetterResult = {

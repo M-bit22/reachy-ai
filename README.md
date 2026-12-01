@@ -194,6 +194,27 @@ this on purpose — Ad Astra closed on 23 Nov 2026, and Elite IT Team has
 conflicting dates. Always check the Apply button on the job site itself
 before trusting a listing.
 
+**Categories:** Job Radar is not only AI any more. Pick a category
+(All, AI & ML, Software, Hardware & Embedded, Data, Web & Mobile,
+DevOps & Cloud, Cybersecurity) — the search and the match score change
+with it. "All" searches AI + Software + Hardware. Trends has the same
+idea: All, AI, Software, Hardware.
+
+**Cover letters are fast now:** if Gemini is slow (more than ~45
+seconds), Reachy answers with the offline template instead of hanging.
+Saved jobs and resumes live on the cloud server and can disappear when
+it restarts — click Refresh jobs to find jobs again, and keep your
+original resume on your own computer too.
+
+## My Resumes — how to use it (simple English)
+
+1. Open the **My Resumes** page (left sidebar).
+2. Upload your resume: PDF, Word (.doc / .docx) or .txt, max 5 MB.
+3. The first resume you upload becomes your **Primary** resume. You can
+   change it with "Set as primary", download it, or delete it.
+4. "Copy my profile summary" gives you a short text (name, education,
+   skills, projects) to paste into a job form.
+
 ### 4. Demo run (no keys, no browser)
 
 ```powershell
@@ -211,8 +232,9 @@ cd linkedin-reach-agent-v3\backend
 python -m pytest -q
 ```
 
-19 tests: checker, quality eval, ranking, retrieval, store dedup,
-workflow, Job Radar scoring/dedup/status/cover letter, and API integration
+27 tests: checker, quality eval, ranking, retrieval, store dedup,
+workflow, Job Radar scoring/dedup/status/cover letter/categories/timeout,
+My Resumes metadata, and API integration
 — all in demo mode, no real API calls.
 
 ## Docker

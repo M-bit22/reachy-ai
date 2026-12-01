@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/trends", label: "Trends" },
   { href: "/draft", label: "Draft Post" },
   { href: "/jobs", label: "Job Radar" },
+  { href: "/resumes", label: "My Resumes" },
   { href: "/comments", label: "Comment Drafts" },
   { href: "/history", label: "History / Calendar" },
   { href: "/settings", label: "Settings" },

@@ -10,7 +10,8 @@ import {
   setJobStatus,
 } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
-import type { CoverLetterResult, Job } from "@/lib/types";
+import type { CoverLetterResult, Job, JobCategory } from "@/lib/types";
+import { JOB_CATEGORIES } from "@/lib/types";
 
 const STATUS_LABELS: Record<Job["status"], string> = {
   new: "New",
@@ -30,12 +31,13 @@ export default function JobsPage() {
   const [letter, setLetter] = useState<CoverLetterResult | null>(null);
   const [letterText, setLetterText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [category, setCategory] = useState<JobCategory>("ai");
   const agent = useAgent();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cat: JobCategory = "ai") => {
     try {
       setError("");
-      const result = await getJobs(getDemo());
+      const result = await getJobs(getDemo(), false, cat);
       setJobs(result.jobs);
       setSample(result.sample);
       setNote(result.note);
@@ -46,10 +48,17 @@ export default function JobsPage() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching data on mount is this effect's purpose.
-    load();
-    window.addEventListener("reach-demo-change", load);
-    return () => window.removeEventListener("reach-demo-change", load);
-  }, [load]);
+    load(category);
+    const reload = () => load(category);
+    window.addEventListener("reach-demo-change", reload);
+    return () => window.removeEventListener("reach-demo-change", reload);
+  }, [load, category]);
+
+  function changeCategory(cat: JobCategory) {
+    setCategory(cat);
+    setLetter(null);
+    load(cat);
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -57,7 +66,7 @@ export default function JobsPage() {
     setError("");
     agent.setAgentState("searching");
     try {
-      const result = await refreshJobs(getDemo());
+      const result = await refreshJobs(getDemo(), category);
       setJobs(result.jobs);
       setSample(result.sample);
       setNote(result.note);
@@ -94,7 +103,7 @@ export default function JobsPage() {
     setError("");
     agent.setAgentState("searching");
     try {
-      const result = await generateCoverLetter(job.id);
+      const result = await generateCoverLetter(job.id, job);
       setLetter(result);
       setLetterText(result.cover_letter);
       agent.setAgentState("delivering");
@@ -111,8 +120,9 @@ export default function JobsPage() {
       <TopBar title="Job Radar" />
       <main className="content space">
         <p className="muted">
-          Reachy searches live job listings for junior AI roles and scores
-          each one against your real skills and projects.
+          Reachy searches live job listings and scores each one against
+          your real skills and projects — now for all computer-science
+          jobs, not only AI.
           {sample
             ? " You are in DEMO mode — these are SAMPLE jobs, not live listings."
             : " Live Tavily results."}
@@ -120,11 +130,26 @@ export default function JobsPage() {
           Reachy finds jobs — <strong>you apply yourself, it never applies for you.</strong>{" "}
           Listings can close without warning, so always check the Apply button
           on the job site itself.
+          <br />
+          Saved jobs live on the cloud server and can disappear when it
+          restarts — click Refresh jobs to find them again.
         </p>
         {note && <p className="small muted">{note}</p>}
         {error && <div className="error">{error}</div>}
         {done && <div className="success">{done}</div>}
         <div className="row">
+          <label htmlFor="job-category">Category</label>
+          <select
+            id="job-category"
+            value={category}
+            onChange={(e) => changeCategory(e.target.value as JobCategory)}
+          >
+            {JOB_CATEGORIES.map((cat) => (
+              <option key={cat.value} value={cat.value}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className={`primary ${refreshing ? "working" : ""}`}
@@ -133,6 +158,18 @@ export default function JobsPage() {
           >
             {refreshing ? "Searching live jobs…" : "Refresh jobs"}
           </button>
+        </div>
+        <div className="row">
+          {JOB_CATEGORIES.map((cat) => (
+            <button
+              key={cat.value}
+              type="button"
+              className={category === cat.value ? "primary" : ""}
+              onClick={() => changeCategory(cat.value)}
+            >
+              {cat.label}
+            </button>
+          ))}
         </div>
         {jobs.length === 0 && !error && (
           <div className="grid two">

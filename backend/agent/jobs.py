@@ -21,6 +21,8 @@ are empty when the listing does not say.
 import json
 import os
 import re
+import threading
+import time
 import uuid
 from datetime import date
 from urllib.parse import urlparse
@@ -59,15 +61,11 @@ JOB_QUERIES = [
     "AI Engineer remote Pakistan",
 ]
 
-# (keyword, points, reason shown on the job card)
-MATCH_KEYWORDS = [
-    ("python", 20, "Mentions Python"),
-    ("rag", 15, "Mentions RAG"),
-    ("ai agent", 15, "Mentions AI agents"),
-    ("llm", 10, "Mentions LLMs"),
-    ("langchain", 10, "Mentions LangChain"),
-    ("machine learning", 8, "Mentions machine learning"),
-    ("n8n", 8, "Mentions n8n"),
+# Base points every category gets: junior / internship / remote /
+# Lahore / Pakistan. A hardware or software job must not score 0
+# just because it does not mention RAG — the user's own skills are
+# AI-focused, but the base points keep other CS jobs visible.
+BASE_KEYWORDS = [
     ("junior", 12, "Junior role"),
     ("internship", 12, "Internship"),
     ("entry level", 10, "Entry level"),
@@ -75,11 +73,157 @@ MATCH_KEYWORDS = [
     ("remote", 8, "Remote"),
     ("lahore", 8, "Lahore"),
     ("pakistan", 5, "Pakistan"),
-    ("flask", 5, "Mentions Flask"),
-    ("scikit-learn", 5, "Mentions Scikit-learn"),
-    ("gemini", 5, "Mentions Gemini"),
-    ("docker", 3, "Mentions Docker"),
+    ("fresh graduate", 8, "Fresh graduate"),
 ]
+
+# Each category: its own Tavily queries and its own scoring keywords.
+# "ai" keeps the original AI keywords. "all" searches AI + Software +
+# Hardware and scores with every category's keywords.
+JOB_CATEGORIES = {
+    "ai": {
+        "label": "AI & ML",
+        "queries": JOB_QUERIES,
+        "keywords": [
+            ("python", 20, "Mentions Python"),
+            ("rag", 15, "Mentions RAG"),
+            ("ai agent", 15, "Mentions AI agents"),
+            ("llm", 10, "Mentions LLMs"),
+            ("langchain", 10, "Mentions LangChain"),
+            ("machine learning", 8, "Mentions machine learning"),
+            ("n8n", 8, "Mentions n8n"),
+            ("flask", 5, "Mentions Flask"),
+            ("scikit-learn", 5, "Mentions Scikit-learn"),
+            ("gemini", 5, "Mentions Gemini"),
+            ("docker", 3, "Mentions Docker"),
+        ],
+    },
+    "software": {
+        "label": "Software",
+        "queries": [
+            "Junior software engineer jobs Pakistan",
+            "Junior backend developer remote Pakistan",
+            "Junior full stack developer Lahore",
+            "Software engineer internship Pakistan",
+        ],
+        "keywords": [
+            ("python", 15, "Mentions Python"),
+            ("javascript", 12, "Mentions JavaScript"),
+            ("typescript", 10, "Mentions TypeScript"),
+            ("react", 10, "Mentions React"),
+            ("node.js", 10, "Mentions Node.js"),
+            ("backend", 10, "Mentions backend"),
+            ("full-stack", 10, "Mentions full-stack"),
+            ("full stack", 10, "Mentions full-stack"),
+            ("java", 8, "Mentions Java"),
+            ("api", 8, "Mentions APIs"),
+            ("git", 5, "Mentions Git"),
+            ("docker", 5, "Mentions Docker"),
+        ],
+    },
+    "hardware": {
+        "label": "Hardware & Embedded",
+        "queries": [
+            "Junior embedded engineer jobs Pakistan",
+            "Hardware engineer internship Pakistan",
+            "IoT engineer jobs Lahore",
+            "Junior electronics engineer Pakistan",
+        ],
+        "keywords": [
+            ("embedded", 20, "Mentions embedded"),
+            ("iot", 15, "Mentions IoT"),
+            ("firmware", 15, "Mentions firmware"),
+            ("microcontroller", 15, "Mentions microcontroller"),
+            ("pcb", 12, "Mentions PCB"),
+            ("verilog", 12, "Mentions Verilog"),
+            ("fpga", 12, "Mentions FPGA"),
+            ("robotics", 12, "Mentions robotics"),
+            ("electronics", 10, "Mentions electronics"),
+            ("hardware", 10, "Mentions hardware"),
+            ("c++", 8, "Mentions C++"),
+            ("sensor", 8, "Mentions sensors"),
+        ],
+    },
+    "data": {
+        "label": "Data",
+        "queries": [
+            "Junior data analyst jobs Pakistan",
+            "Data engineer internship Lahore",
+            "Junior data scientist jobs Pakistan",
+        ],
+        "keywords": [
+            ("sql", 15, "Mentions SQL"),
+            ("data analyst", 15, "Mentions data analysis"),
+            ("data engineer", 15, "Mentions data engineering"),
+            ("python", 12, "Mentions Python"),
+            ("power bi", 12, "Mentions Power BI"),
+            ("etl", 10, "Mentions ETL"),
+            ("excel", 8, "Mentions Excel"),
+            ("machine learning", 8, "Mentions machine learning"),
+            ("statistics", 8, "Mentions statistics"),
+        ],
+    },
+    "web": {
+        "label": "Web & Mobile",
+        "queries": [
+            "Junior web developer jobs Pakistan",
+            "Junior Flutter developer Lahore",
+            "Junior Android developer Pakistan",
+            "Junior mobile app developer remote",
+        ],
+        "keywords": [
+            ("flutter", 15, "Mentions Flutter"),
+            ("android", 15, "Mentions Android"),
+            ("ios", 12, "Mentions iOS"),
+            ("react", 12, "Mentions React"),
+            ("javascript", 12, "Mentions JavaScript"),
+            ("web developer", 12, "Mentions web development"),
+            ("mobile", 10, "Mentions mobile"),
+            ("html", 8, "Mentions HTML/CSS"),
+            ("css", 8, "Mentions HTML/CSS"),
+        ],
+    },
+    "devops": {
+        "label": "DevOps & Cloud",
+        "queries": [
+            "Junior DevOps engineer jobs Pakistan",
+            "Cloud engineer internship Lahore",
+            "Junior site reliability engineer remote",
+        ],
+        "keywords": [
+            ("aws", 15, "Mentions AWS"),
+            ("kubernetes", 15, "Mentions Kubernetes"),
+            ("docker", 12, "Mentions Docker"),
+            ("ci/cd", 12, "Mentions CI/CD"),
+            ("linux", 10, "Mentions Linux"),
+            ("cloud", 10, "Mentions cloud"),
+            ("devops", 12, "Mentions DevOps"),
+            ("terraform", 10, "Mentions Terraform"),
+        ],
+    },
+    "cybersecurity": {
+        "label": "Cybersecurity",
+        "queries": [
+            "Junior cybersecurity jobs Pakistan",
+            "Security analyst internship Lahore",
+            "Junior penetration tester remote",
+        ],
+        "keywords": [
+            ("cybersecurity", 20, "Mentions cybersecurity"),
+            ("security analyst", 15, "Mentions security analysis"),
+            ("penetration testing", 15, "Mentions penetration testing"),
+            ("soc", 12, "Mentions SOC"),
+            ("network security", 12, "Mentions network security"),
+            ("ethical hacking", 12, "Mentions ethical hacking"),
+            ("linux", 8, "Mentions Linux"),
+            ("python", 8, "Mentions Python"),
+        ],
+    },
+}
+
+# Backwards-compatible name: the AI category's keywords.
+MATCH_KEYWORDS = BASE_KEYWORDS + JOB_CATEGORIES["ai"]["keywords"]
+
+CATEGORY_LABELS = {"all": "All categories", **{k: v["label"] for k, v in JOB_CATEGORIES.items()}}
 
 # (regex, points lost, reason shown on the job card)
 SENIOR_PENALTIES = [
@@ -149,12 +293,25 @@ def _extract_salary(text):
     return match.group(0).strip() if match else ""
 
 
-def score_job(title, summary):
+def _keywords_for_category(category):
+    """Scoring keywords for one category; 'all' uses every category."""
+    if category == "all":
+        seen = {}
+        for cat in JOB_CATEGORIES.values():
+            for keyword, points, reason in cat["keywords"]:
+                if keyword not in seen or points > seen[keyword][0]:
+                    seen[keyword] = (points, reason)
+        return BASE_KEYWORDS + [(k, v[0], v[1]) for k, v in seen.items()]
+    cat = JOB_CATEGORIES.get(category or "ai", JOB_CATEGORIES["ai"])
+    return BASE_KEYWORDS + cat["keywords"]
+
+
+def score_job(title, summary, category="ai"):
     """Score 0-100 and list short match reasons. Pure function, testable."""
     text = f"{title or ''} {summary or ''}".lower()
     score = 0
     reasons = []
-    for keyword, points, reason in MATCH_KEYWORDS:
+    for keyword, points, reason in _keywords_for_category(category):
         if keyword in text:
             score += points
             reasons.append(reason)
@@ -165,13 +322,13 @@ def score_job(title, summary):
     return max(0, min(100, score)), reasons
 
 
-def parse_job_result(result):
+def parse_job_result(result, category="ai"):
     """Turn one Tavily result into a job dict (unscored fields filled in)."""
     title = result.get("title", "") or ""
     url = result.get("url", "") or ""
     summary = (result.get("content", "") or "")[:400]
     text = f"{title} {summary}"
-    score, reasons = score_job(title, summary)
+    score, reasons = score_job(title, summary, category)
     return {
         "id": str(uuid.uuid4())[:8],
         "title": title,
@@ -187,15 +344,18 @@ def parse_job_result(result):
         "match_reasons": reasons,
         "status": "new",
         "sample": False,
+        "category": category,
     }
 
 
-def rank_jobs(jobs):
+def rank_jobs(jobs, category="ai"):
     """Re-score every job and sort best first. Pure function, testable."""
     ranked = []
     for job in jobs:
         job = dict(job)
-        score, reasons = score_job(job.get("title", ""), job.get("summary", ""))
+        score, reasons = score_job(
+            job.get("title", ""), job.get("summary", ""), job.get("category", category)
+        )
         job["match_score"] = score
         job["match_reasons"] = reasons
         ranked.append(job)
@@ -213,8 +373,14 @@ def dedupe_jobs(jobs):
     return list(best.values())
 
 
-def load_sample_jobs():
-    """Return the 3 sample jobs, scored and sorted, labelled SAMPLE."""
+def load_sample_jobs(category="ai"):
+    """Return the 3 sample jobs, scored and sorted, labelled SAMPLE.
+
+    The samples are AI jobs, so they only appear for the AI and All
+    categories — other categories in demo mode return no jobs.
+    """
+    if category not in ("ai", "all"):
+        return []
     data = _load_json(SAMPLE_JOBS_FILE, {"jobs": []})
     jobs = []
     for item in data.get("jobs", []):
@@ -222,13 +388,17 @@ def load_sample_jobs():
         job["sample"] = True
         job.setdefault("status", "new")
         job.setdefault("found_date", str(date.today()))
+        job.setdefault("category", "ai")
         jobs.append(job)
-    return rank_jobs(jobs)
+    return rank_jobs(jobs, "ai")
 
 
-def load_jobs():
-    """Saved (live) jobs from jobs.json, best first."""
-    return rank_jobs(_load_json(JOBS_FILE, []))
+def load_jobs(category="ai"):
+    """Saved (live) jobs from jobs.json, best first, filtered by category."""
+    jobs = _load_json(JOBS_FILE, [])
+    if category and category != "all":
+        jobs = [j for j in jobs if j.get("category", "ai") == category]
+    return rank_jobs(jobs, category or "ai")
 
 
 def save_jobs(jobs):
@@ -236,10 +406,10 @@ def save_jobs(jobs):
 
 
 def get_job(job_id):
-    for job in load_jobs():
+    for job in load_jobs("all"):
         if job.get("id") == job_id:
             return job
-    for job in load_sample_jobs():
+    for job in load_sample_jobs("all"):
         if job.get("id") == job_id:
             return job
     return None
@@ -267,12 +437,25 @@ def update_job_status(job_id, status):
     return None
 
 
-def search_tavily_jobs(api_key, max_results=5):
-    """Search Tavily for junior AI jobs. Raises on error (caller decides)."""
+def search_tavily_jobs(api_key, max_results=5, category="ai"):
+    """Search Tavily for jobs in one category. Raises on error (caller decides).
+
+    "all" searches AI + Software + Hardware (2 queries each) so one
+    refresh covers the whole CS field without burning Tavily credits.
+    """
     if requests is None:
         raise ImportError("requests is not installed - run: pip install -r requirements.txt")
+    if category == "all":
+        queries = []
+        for cat in ("ai", "software", "hardware"):
+            queries.extend(
+                (q, cat) for q in JOB_CATEGORIES[cat]["queries"][:2]
+            )
+    else:
+        cat = JOB_CATEGORIES.get(category or "ai", JOB_CATEGORIES["ai"])
+        queries = [(q, category or "ai") for q in cat["queries"]]
     jobs = []
-    for query in JOB_QUERIES:
+    for query, query_category in queries:
         try:
             response = requests.post(
                 "https://api.tavily.com/search",
@@ -280,21 +463,22 @@ def search_tavily_jobs(api_key, max_results=5):
                     "api_key": api_key,
                     "query": query,
                     "search_depth": "basic",
+                    "time_range": "month",
                     "max_results": max_results,
                 },
                 timeout=30,
             )
             response.raise_for_status()
             for result in response.json().get("results", []):
-                jobs.append(parse_job_result(result))
+                jobs.append(parse_job_result(result, query_category))
         except Exception as error:  # noqa: BLE001 - one bad query must not kill the run
             print(f"Tavily job search failed for '{query}': {error}")
-    return rank_jobs(dedupe_jobs(jobs))
+    return rank_jobs(dedupe_jobs(jobs), category or "ai")
 
 
-def refresh_jobs(api_key):
+def refresh_jobs(api_key, category="ai"):
     """Run a live Tavily search and merge new jobs into jobs.json (dedupe by URL)."""
-    fresh = search_tavily_jobs(api_key)
+    fresh = search_tavily_jobs(api_key, category=category)
     existing = _load_json(JOBS_FILE, [])
     by_url = {_normalize_url(j.get("url", "")): j for j in existing if j.get("url")}
     for job in fresh:
@@ -306,19 +490,22 @@ def refresh_jobs(api_key):
             kept["match_reasons"] = job["match_reasons"]
             kept["summary"] = job["summary"] or kept.get("summary", "")
             kept["salary"] = job["salary"] or kept.get("salary", "")
+            kept["category"] = job.get("category", kept.get("category", "ai"))
         else:
             existing.append(job)
+    # "All" refreshes can find many jobs — keep the file to the best 30.
+    existing = rank_jobs(existing, category or "ai")[:30]
     save_jobs(existing)
-    return rank_jobs(existing)
+    return load_jobs(category or "ai")
 
 
-def get_jobs(demo=False, api_key=None, refresh=False):
+def get_jobs(demo=False, api_key=None, refresh=False, category="ai"):
     """Jobs for the frontend. Demo / no key -> sample jobs, never live-looking."""
     if demo or not api_key:
-        return load_sample_jobs(), True
+        return load_sample_jobs(category or "ai"), True
     if refresh:
-        return refresh_jobs(api_key), False
-    return load_jobs(), False
+        return refresh_jobs(api_key, category or "ai"), False
+    return load_jobs(category or "ai"), False
 
 
 def _template_cover_letter(job, profile):
@@ -354,18 +541,53 @@ def _template_cover_letter(job, profile):
     )
 
 
+def _call_with_timeout(fn, timeout_seconds):
+    """Run fn() in a thread and wait at most timeout_seconds for it.
+
+    google-genai's generate_content has no reliable per-call timeout
+    in the installed version, and a 503/overload can make one call
+    hang for minutes — that was the "Writing…" for 5 minutes, then a
+    generic backend error. The thread is a daemon, so a hung call
+    cannot block the server; the caller just moves on to the template.
+    Returns (True, result) or (False, error).
+    """
+    box = {}
+
+    def _run():
+        try:
+            box["result"] = fn()
+        except Exception as error:  # noqa: BLE001 - reported to the caller
+            box["error"] = error
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+    thread.join(timeout_seconds)
+    if thread.is_alive():
+        return False, TimeoutError(f"Gemini call timed out after {timeout_seconds}s")
+    if "error" in box:
+        return False, box["error"]
+    return True, box.get("result")
+
+
+# One Gemini model gets 20 seconds; the whole cover letter gets 45.
+# After that the offline template answers — a slow AI must never
+# leave the user staring at "Writing…" for 5 minutes.
+GEMINI_CALL_TIMEOUT_SECONDS = 20
+GEMINI_TOTAL_TIMEOUT_SECONDS = 45
+GEMINI_MAX_MODELS = 2
+
+
 def generate_cover_letter(job, profile, api_key=None, model=None):
     """Generate a tailored cover-letter draft for one job.
 
-    Tries Gemini (3.8-flash, then 3.5-flash-lite, then 3.6-flash, 3s
-    apart) and falls back to the offline template when there is no key
-    or Gemini fails. Returns (letter_text, model_used) where model_used
-    is the Gemini model name or "offline-template".
+    Tries at most 2 Gemini models, 20 seconds each, 45 seconds total.
+    If Gemini is slow or fails, the offline template is returned as a
+    SUCCESSFUL result (model "offline-template"), never as an error.
+    Returns (letter_text, model_used).
     """
-    import time
-
     first_model = model or os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
     models_to_try = [first_model] + [m for m in FALLBACK_MODELS if m != first_model]
+    models_to_try = models_to_try[:GEMINI_MAX_MODELS]
     if not api_key:
         return _template_cover_letter(job, profile), "offline-template"
     try:
@@ -380,7 +602,9 @@ def generate_cover_letter(job, profile, api_key=None, model=None):
             f"Job: {job.get('title', '')} at {job.get('company', '')}. "
             f"Job summary: {job.get('summary', '')[:500]}\n"
             f"My real projects: {profile.get('projects', [])}\n"
-            "My education: B.S. Computer Science, University of the Punjab, Lahore, 2022-2026. "
+            "My education: I recently COMPLETED my B.S. in Computer Science, "
+            "University of the Punjab, Lahore, 2022-2026. "
+            "Do NOT say I am currently pursuing or studying — I have completed my degree. "
             "My skills: Python, RAG, LLM backends, LangChain, Gemini, Flask, Scikit-learn, n8n, CrewAI, Docker, Git.\n"
             "End with these exact lines:\n"
             "Portfolio: https://muhammad-ali-ai.vercel.app/\n"
@@ -388,19 +612,28 @@ def generate_cover_letter(job, profile, api_key=None, model=None):
             "LinkedIn: https://www.linkedin.com/in/muhammad-ali-1ba826348/\n"
             "Best regards,\nMuhammad Ali Waqas\nmuhammadali.work2314@gmail.com | Lahore, Pakistan"
         )
+        deadline = time.monotonic() + GEMINI_TOTAL_TIMEOUT_SECONDS
         last_error = None
         for try_model in models_to_try:
-            try:
-                response = client.models.generate_content(model=try_model, contents=prompt)
-                text = (response.text or "").strip()
-                if text:
-                    if try_model != first_model:
-                        print(f"Gemini: {first_model} was busy, used {try_model} instead.")
-                    return text, try_model
-            except Exception as error:  # noqa: BLE001 - try the next model
-                last_error = error
-                print(f"Gemini cover letter {try_model} failed: {error}")
-                time.sleep(3)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            call_timeout = min(GEMINI_CALL_TIMEOUT_SECONDS, remaining)
+            ok, result = _call_with_timeout(
+                lambda m=try_model: client.models.generate_content(
+                    model=m, contents=prompt
+                ),
+                call_timeout,
+            )
+            if not ok:
+                last_error = result
+                print(f"Gemini cover letter {try_model} failed: {result}")
+                continue
+            text = (result.text or "").strip()
+            if text:
+                if try_model != first_model:
+                    print(f"Gemini: {first_model} was busy, used {try_model} instead.")
+                return text, try_model
         print(f"Gemini cover letter failed on all models, using offline template: {last_error}")
         return _template_cover_letter(job, profile), "offline-template"
     except Exception as error:  # noqa: BLE001 - fall back to the safe template

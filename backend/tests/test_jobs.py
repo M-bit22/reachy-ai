@@ -97,3 +97,61 @@ def test_offline_cover_letter_names_job_and_real_project():
     assert "muhammadali.work2314@gmail.com" in letter
     # About 200 words — not a one-liner, not an essay.
     assert 120 <= len(letter.split()) <= 350
+
+
+def test_hardware_job_scores_without_rag():
+    # A hardware job must not score 0 just because it never mentions RAG.
+    score, reasons = score_job(
+        "Junior Embedded Engineer",
+        "Junior role, embedded systems, firmware, microcontroller, IoT, Lahore.",
+        category="hardware",
+    )
+    assert score >= 50
+    assert "Mentions embedded" in reasons
+    assert "Mentions firmware" in reasons
+
+
+def test_software_job_scores_with_its_own_keywords():
+    score, reasons = score_job(
+        "Junior Software Engineer",
+        "Junior full-stack developer, JavaScript, React, Node.js, remote.",
+        category="software",
+    )
+    assert score >= 50
+    assert "Mentions JavaScript" in reasons
+
+
+def test_category_all_uses_every_category_keywords():
+    hardware_score, _ = score_job(
+        "Junior Embedded Engineer",
+        "Junior embedded firmware IoT role, Lahore.",
+        category="all",
+    )
+    assert hardware_score >= 50
+    ai_score, _ = score_job(
+        "Junior AI Engineer",
+        "Junior RAG chatbot role with Python, remote.",
+        category="all",
+    )
+    assert ai_score >= 50
+
+
+def test_cover_letter_timeout_returns_template_fast():
+    """A hanging Gemini call must not hang the request — the template answers."""
+    import time
+
+    from agent.jobs import _call_with_timeout, generate_cover_letter
+
+    started = time.monotonic()
+    ok, result = _call_with_timeout(lambda: time.sleep(5), 1)
+    assert ok is False
+    assert time.monotonic() - started < 3
+    # No API key at all: the offline template answers immediately.
+    letter, model = generate_cover_letter(
+        {"title": "Junior AI Engineer", "company": "Test Co", "summary": "Python RAG role."},
+        PROFILE,
+        api_key=None,
+    )
+    assert model == "offline-template"
+    assert "recently completed" in letter
+    assert "currently pursuing" not in letter

@@ -73,6 +73,45 @@ RELEVANCE_KEYWORDS = [
     "n8n", "crewai", "prompt", "fine-tun", "openai", "anthropic",
 ]
 
+# Trend categories. "ai" keeps the original query sets and keywords.
+# Each category has 3 rotating query sets (weekday % 3), so each day
+# asks different questions. "all" mixes AI + Software + Hardware.
+TREND_CATEGORIES = {
+    "ai": {
+        "label": "AI",
+        "keywords": RELEVANCE_KEYWORDS,
+        "query_sets": QUERY_SETS,
+    },
+    "software": {
+        "label": "Software",
+        "keywords": [
+            "software", "javascript", "typescript", "react", "node",
+            "backend", "full-stack", "web", "api", "database", "git",
+            "developer", "programming", "code", "framework",
+        ],
+        "query_sets": [
+            ["software engineering best practices 2026", "JavaScript TypeScript frameworks news", "backend development APIs news"],
+            ["web development trends 2026", "React Node.js developer tools", "open source software projects"],
+            ["software architecture design patterns", "developer productivity tools AI", "programming languages news"],
+        ],
+    },
+    "hardware": {
+        "label": "Hardware",
+        "keywords": [
+            "hardware", "embedded", "iot", "firmware", "microcontroller",
+            "pcb", "fpga", "robotics", "electronics", "chip", "sensor",
+            "raspberry pi", "arduino", "verilog",
+        ],
+        "query_sets": [
+            ["embedded systems IoT news", "hardware engineering trends 2026", "microcontroller firmware development"],
+            ["robotics news 2026", "FPGA Verilog hardware design", "IoT devices smart hardware"],
+            ["electronics PCB design news", "Raspberry Pi Arduino projects", "chip semiconductor news"],
+        ],
+    },
+}
+
+TREND_CATEGORY_LABELS = {"all": "All", **{k: v["label"] for k, v in TREND_CATEGORIES.items()}}
+
 
 def _parse_date(value):
     """Parse an ISO date string (YYYY-MM-DD or full timestamp) to a date."""
@@ -97,12 +136,13 @@ def _freshness_score(published):
     return max(0, 40 - 2 * age_days)
 
 
-def _relevance_score(title, summary):
+def _relevance_score(title, summary, keywords=None):
     """0-60 points: keyword hits in title count double."""
+    keywords = keywords or RELEVANCE_KEYWORDS
     text = f"{title or ''} {summary or ''}".lower()
     title_text = (title or "").lower()
     score = 0
-    for keyword in RELEVANCE_KEYWORDS:
+    for keyword in keywords:
         if keyword in title_text:
             score += 8
         elif keyword in text:
@@ -110,10 +150,19 @@ def _relevance_score(title, summary):
     return min(60, score)
 
 
-def score_trend(trend):
+def score_trend(trend, category="ai"):
     """Attach relevance/freshness scores. Returns the same dict."""
+    if category == "all":
+        keywords = (
+            TREND_CATEGORIES["ai"]["keywords"]
+            + TREND_CATEGORIES["software"]["keywords"]
+            + TREND_CATEGORIES["hardware"]["keywords"]
+        )
+    else:
+        cat = TREND_CATEGORIES.get(category or "ai", TREND_CATEGORIES["ai"])
+        keywords = cat["keywords"]
     published = _parse_date(trend.get("published_date") or trend.get("date"))
-    relevance = _relevance_score(trend.get("title", ""), trend.get("summary", ""))
+    relevance = _relevance_score(trend.get("title", ""), trend.get("summary", ""), keywords)
     freshness = _freshness_score(published)
     trend["published_date"] = published.isoformat() if published else None
     trend["relevance_score"] = relevance
@@ -122,9 +171,9 @@ def score_trend(trend):
     return trend
 
 
-def rank_trends(trends):
+def rank_trends(trends, category="ai"):
     """Score every trend and sort best first. Pure function, testable."""
-    scored = [score_trend(dict(t)) for t in trends]
+    scored = [score_trend(dict(t), category) for t in trends]
     scored.sort(key=lambda t: t["score"], reverse=True)
     return scored
 
@@ -187,13 +236,26 @@ def search_tavily(query, api_key, max_results=5):
     return trends
 
 
-def get_today_trends(demo=False, api_key=None):
-    """Get today's trends, ranked. Demo mode or no key -> sample trends."""
+def get_today_trends(demo=False, api_key=None, category="ai"):
+    """Get today's trends, ranked. Demo mode or no key -> sample trends.
+
+    Category picks the query sets: "ai" keeps the original 7 weekday
+    sets; "software" and "hardware" rotate 3 sets by weekday % 3;
+    "all" mixes one set from each category.
+    """
     if demo or not api_key:
         return load_sample_trends()
-    # A different query set each weekday, so tomorrow's trends are
-    # not a copy of today's even when Tavily is sticky.
-    queries = QUERY_SETS[date.today().weekday()]
+    if category == "all":
+        query_sets = [
+            QUERY_SETS[date.today().weekday()],
+            TREND_CATEGORIES["software"]["query_sets"][date.today().weekday() % 3],
+            TREND_CATEGORIES["hardware"]["query_sets"][date.today().weekday() % 3],
+        ]
+        queries = [q for qs in query_sets for q in qs[:2]]
+    else:
+        cat = TREND_CATEGORIES.get(category or "ai", TREND_CATEGORIES["ai"])
+        queries = cat["query_sets"][date.today().weekday() % len(cat["query_sets"])]
+        keywords = cat["keywords"]
     trends = []
     for query in queries:
         try:
@@ -206,7 +268,7 @@ def get_today_trends(demo=False, api_key=None):
     # Dedupe by URL, keep the best 6.
     seen_urls = set()
     unique = []
-    for trend in rank_trends(trends):
+    for trend in rank_trends(trends, category or "ai"):
         url = (trend.get("sources") or [{}])[0].get("url", "")
         if url and url in seen_urls:
             continue

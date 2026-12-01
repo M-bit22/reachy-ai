@@ -14,14 +14,16 @@ import time
 from datetime import date
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from agent.checker import check_draft
 from agent.comments import generate_comments
 from agent.github_projects import get_projects
 from agent.jobs import (
+    CATEGORY_LABELS,
     generate_cover_letter,
     get_job,
     get_jobs,
@@ -29,7 +31,17 @@ from agent.jobs import (
     update_job_status,
 )
 from agent.quality import evaluate_draft
-from agent.researcher import get_today_trends
+from agent.researcher import TREND_CATEGORY_LABELS, get_today_trends
+from agent.resumes import (
+    RESUMES_DIR,
+    add_resume,
+    build_profile_summary,
+    delete_resume,
+    get_resume,
+    get_resume_path,
+    list_resumes,
+    set_primary,
+)
 from agent.sheets import append_sheets_row, read_sheets_history
 from agent.store import (
     get_draft,
@@ -110,6 +122,7 @@ def require_token(x_reach_token: str | None = Header(default=None)):
 class DraftRequest(BaseModel):
     trend_title: str | None = None
     demo: bool = True
+    category: str = "ai"
 
 
 class StatusRequest(BaseModel):
@@ -123,6 +136,15 @@ class CommentRequest(BaseModel):
 
 class JobRefreshRequest(BaseModel):
     demo: bool = True
+    category: str = "ai"
+
+
+class CoverLetterRequest(BaseModel):
+    # The frontend sends the full job it is showing. The cloud server
+    # is ephemeral: after a restart, jobs.json can be empty again and
+    # the job id in the browser no longer exists on the server. When
+    # the id is not found, the body job is used instead of a 404.
+    job: dict | None = None
 
 
 @app.get("/health")
@@ -138,9 +160,11 @@ def root():
 
 
 @app.get("/api/trends")
-def trends(demo: bool = True, _: bool = Depends(require_token)):
+def trends(demo: bool = True, category: str = "ai", _: bool = Depends(require_token)):
     profile = load_profile()
-    items = get_today_trends(demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None)
+    items = get_today_trends(
+        demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=category
+    )
     used = {d["trend"] for d in load_drafts() if d.get("date") == str(date.today())}
     for item in items:
         item["already_used_today"] = item["title"] in used
@@ -148,6 +172,8 @@ def trends(demo: bool = True, _: bool = Depends(require_token)):
         "demo": demo,
         "sample": bool(items and items[0].get("sample")),
         "trends": items,
+        "category": category,
+        "categories": TREND_CATEGORY_LABELS,
         "note": "SAMPLE trends in demo mode. Live mode uses Tavily." if demo else "Live Tavily trends.",
     }
 
@@ -172,7 +198,9 @@ def projects(_: bool = Depends(require_token)):
 @app.post("/api/workflow")
 def workflow(req: DraftRequest, _: bool = Depends(require_token)):
     profile = load_profile()
-    items = get_today_trends(demo=req.demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None)
+    items = get_today_trends(
+        demo=req.demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=req.category
+    )
     trend = None
     if req.trend_title:
         trend = next((t for t in items if t["title"] == req.trend_title), None)
@@ -245,20 +273,25 @@ def comments(req: CommentRequest, _: bool = Depends(require_token)):
 
 
 @app.get("/api/jobs")
-def list_jobs(demo: bool = True, refresh: bool = False, _: bool = Depends(require_token)):
+def list_jobs(demo: bool = True, refresh: bool = False, category: str = "ai", _: bool = Depends(require_token)):
     """Job Radar: saved jobs, or fresh Tavily search when refresh=true.
 
     Demo mode (or no Tavily key) returns the 3 SAMPLE jobs, labelled
     sample=true — never presented as live listings.
     """
     jobs, is_sample = get_jobs(
-        demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, refresh=refresh
+        demo=demo,
+        api_key=os.environ.get("TAVILY_API_KEY", "") or None,
+        refresh=refresh,
+        category=category,
     )
     return {
         "demo": demo,
         "sample": is_sample,
         "jobs": jobs,
         "count": len(jobs),
+        "category": category,
+        "categories": CATEGORY_LABELS,
         "note": (
             "SAMPLE jobs in demo mode. Live mode searches Tavily for junior AI roles."
             if is_sample
@@ -271,10 +304,10 @@ def list_jobs(demo: bool = True, refresh: bool = False, _: bool = Depends(requir
 def refresh_jobs_endpoint(req: JobRefreshRequest, _: bool = Depends(require_token)):
     """Run a live Tavily job search now and merge new jobs (dedupe by URL)."""
     if req.demo or not os.environ.get("TAVILY_API_KEY", ""):
-        jobs, _ = get_jobs(demo=True)
-        return {"sample": True, "jobs": jobs, "count": len(jobs), "note": "Demo mode — SAMPLE jobs."}
-    jobs = refresh_jobs(os.environ.get("TAVILY_API_KEY", ""))
-    return {"sample": False, "jobs": jobs, "count": len(jobs), "note": "Live jobs refreshed from Tavily."}
+        jobs, _ = get_jobs(demo=True, category=req.category)
+        return {"sample": True, "jobs": jobs, "count": len(jobs), "category": req.category, "note": "Demo mode — SAMPLE jobs."}
+    jobs = refresh_jobs(os.environ.get("TAVILY_API_KEY", ""), category=req.category)
+    return {"sample": False, "jobs": jobs, "count": len(jobs), "category": req.category, "note": "Live jobs refreshed from Tavily."}
 
 
 @app.post("/api/jobs/{job_id}/status")
@@ -289,10 +322,28 @@ def set_job_status(job_id: str, req: StatusRequest, _: bool = Depends(require_to
 
 
 @app.post("/api/jobs/{job_id}/cover-letter")
-def job_cover_letter(job_id: str, _: bool = Depends(require_token)):
-    """Draft a tailored cover letter for one job. Draft only — never applies."""
+def job_cover_letter(job_id: str, req: CoverLetterRequest | None = None, _: bool = Depends(require_token)):
+    """Draft a tailored cover letter for one job. Draft only — never applies.
+
+    If the job id is not found on the server (the cloud filesystem is
+    ephemeral and jobs.json can be empty after a restart), use the job
+    object the frontend sends in the body instead of returning a 404.
+    """
     profile = load_profile()
     job = get_job(job_id)
+    if not job and req and req.job:
+        body = dict(req.job)
+        job = {
+            "id": job_id,
+            "title": body.get("title", "AI Engineer"),
+            "company": body.get("company", ""),
+            "url": body.get("url", ""),
+            "summary": body.get("summary", ""),
+            "match_score": body.get("match_score", 0),
+            "match_reasons": body.get("match_reasons", []),
+            "sample": bool(body.get("sample", False)),
+            "category": body.get("category", "ai"),
+        }
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
     letter, model = generate_cover_letter(
@@ -309,6 +360,55 @@ def job_cover_letter(job_id: str, _: bool = Depends(require_token)):
         "model": model,
         "sample": bool(job.get("sample")),
     }
+
+
+@app.get("/api/resumes")
+def list_resumes_endpoint(_: bool = Depends(require_token)):
+    """My Resumes: metadata only (no file contents)."""
+    return {"resumes": list_resumes(), "count": len(list_resumes())}
+
+
+@app.post("/api/resumes/upload")
+async def upload_resume(file: UploadFile = File(...), _: bool = Depends(require_token)):
+    """Upload one resume (.pdf/.doc/.docx/.txt, max 5 MB)."""
+    contents = await file.read()
+    resume, error = add_resume(file.filename or "resume", len(contents))
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+    os.makedirs(RESUMES_DIR, exist_ok=True)
+    with open(os.path.join(RESUMES_DIR, resume["stored_filename"]), "wb") as f:
+        f.write(contents)
+    return resume
+
+
+@app.post("/api/resumes/{resume_id}/primary")
+def set_primary_resume(resume_id: str, _: bool = Depends(require_token)):
+    resume = set_primary(resume_id)
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found.")
+    return resume
+
+
+@app.delete("/api/resumes/{resume_id}")
+def delete_resume_endpoint(resume_id: str, _: bool = Depends(require_token)):
+    if not delete_resume(resume_id):
+        raise HTTPException(status_code=404, detail="Resume not found.")
+    return {"deleted": resume_id}
+
+
+@app.get("/api/resumes/{resume_id}/download")
+def download_resume(resume_id: str, _: bool = Depends(require_token)):
+    resume = get_resume(resume_id)
+    path = get_resume_path(resume_id)
+    if not resume or not path:
+        raise HTTPException(status_code=404, detail="Resume file not found.")
+    return FileResponse(path, filename=resume["filename"])
+
+
+@app.get("/api/resumes/profile-summary")
+def profile_summary(_: bool = Depends(require_token)):
+    """Short profile summary from profile.json, for pasting into a job form."""
+    return {"summary": build_profile_summary(load_profile())}
 
 
 @app.get("/api/stats")

@@ -1,26 +1,38 @@
-import type { CommentResult, CoverLetterResult, Draft, Job, JobsResult, Stats, Trend, WorkflowResult } from "./types";
+import type { CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, Resume, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Reach-Token": TOKEN,
-      ...(init?.headers || {}),
-    },
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { detail?: string }).detail || `Request failed: ${res.status}`);
+async function request<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+  const controller = new AbortController();
+  const timer = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Reach-Token": TOKEN,
+        ...(init?.headers || {}),
+      },
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error((body as { detail?: string }).detail || `Request failed: ${res.status}`);
+    }
+    return res.json() as Promise<T>;
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error("Request timed out — the backend took too long. Try again.");
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return res.json() as Promise<T>;
 }
 
-export async function getTrends(demo: boolean): Promise<{ trends: Trend[]; sample: boolean }> {
-  return request(`/api/trends?demo=${demo}`);
+export async function getTrends(demo: boolean, category: TrendCategory = "ai"): Promise<{ trends: Trend[]; sample: boolean }> {
+  return request(`/api/trends?demo=${demo}&category=${category}`);
 }
 
 export async function getStats(): Promise<Stats> {
@@ -31,10 +43,10 @@ export async function getDrafts(): Promise<{ drafts: Draft[]; count: number }> {
   return request("/api/drafts");
 }
 
-export async function runWorkflow(trendTitle: string | null, demo: boolean): Promise<WorkflowResult> {
+export async function runWorkflow(trendTitle: string | null, demo: boolean, category: TrendCategory = "ai"): Promise<WorkflowResult> {
   return request("/api/workflow", {
     method: "POST",
-    body: JSON.stringify({ trend_title: trendTitle, demo }),
+    body: JSON.stringify({ trend_title: trendTitle, demo, category }),
   });
 }
 
@@ -56,14 +68,14 @@ export async function generateComments(topic: string, postText: string): Promise
   });
 }
 
-export async function getJobs(demo: boolean, refresh = false): Promise<JobsResult> {
-  return request(`/api/jobs?demo=${demo}&refresh=${refresh}`);
+export async function getJobs(demo: boolean, refresh = false, category: JobCategory = "ai"): Promise<JobsResult> {
+  return request(`/api/jobs?demo=${demo}&refresh=${refresh}&category=${category}`);
 }
 
-export async function refreshJobs(demo: boolean): Promise<JobsResult> {
+export async function refreshJobs(demo: boolean, category: JobCategory = "ai"): Promise<JobsResult> {
   return request("/api/jobs/refresh", {
     method: "POST",
-    body: JSON.stringify({ demo }),
+    body: JSON.stringify({ demo, category }),
   });
 }
 
@@ -74,8 +86,51 @@ export async function setJobStatus(id: string, status: string): Promise<Job> {
   });
 }
 
-export async function generateCoverLetter(id: string): Promise<CoverLetterResult> {
-  return request(`/api/jobs/${id}/cover-letter`, { method: "POST" });
+export async function generateCoverLetter(id: string, job?: Job): Promise<CoverLetterResult> {
+  // Send the full job in the body: after a cloud restart the saved
+  // job may be gone on the server, and the backend uses the body job
+  // instead of returning a 404. 60s timeout — the backend answers
+  // with the offline template within ~45s when Gemini is slow.
+  return request(
+    `/api/jobs/${id}/cover-letter`,
+    { method: "POST", body: JSON.stringify({ job: job ?? null }) },
+    60000
+  );
+}
+
+export async function getResumes(): Promise<{ resumes: Resume[]; count: number }> {
+  return request("/api/resumes");
+}
+
+export async function uploadResume(file: File): Promise<Resume> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch(`${API_URL}/api/resumes/upload`, {
+    method: "POST",
+    headers: { "X-Reach-Token": TOKEN },
+    body: form,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { detail?: string }).detail || `Upload failed: ${res.status}`);
+  }
+  return res.json() as Promise<Resume>;
+}
+
+export async function setPrimaryResume(id: string): Promise<Resume> {
+  return request(`/api/resumes/${id}/primary`, { method: "POST" });
+}
+
+export async function deleteResume(id: string): Promise<{ deleted: string }> {
+  return request(`/api/resumes/${id}`, { method: "DELETE" });
+}
+
+export async function getProfileSummary(): Promise<{ summary: string }> {
+  return request("/api/resumes/profile-summary");
+}
+
+export function resumeDownloadUrl(id: string): string {
+  return `${API_URL}/api/resumes/${id}/download`;
 }
 
 export async function getHealth(): Promise<{ status: string }> {

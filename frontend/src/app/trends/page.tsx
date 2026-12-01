@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import TopBar from "@/components/TopBar";
 import { getDemo, getTrends, runWorkflow } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
-import type { Trend } from "@/lib/types";
+import type { Trend, TrendCategory } from "@/lib/types";
+import { TREND_CATEGORIES } from "@/lib/types";
 
 export default function TrendsPage() {
   const [trends, setTrends] = useState<Trend[]>([]);
@@ -12,12 +13,13 @@ export default function TrendsPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState("");
+  const [category, setCategory] = useState<TrendCategory>("ai");
   const agent = useAgent();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (cat: TrendCategory = "ai") => {
     try {
       setError("");
-      const result = await getTrends(getDemo());
+      const result = await getTrends(getDemo(), cat);
       setTrends(result.trends);
       setSample(result.sample);
     } catch (err) {
@@ -27,17 +29,23 @@ export default function TrendsPage() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetching data on mount is this effect's purpose.
-    load();
-    window.addEventListener("reach-demo-change", load);
-    return () => window.removeEventListener("reach-demo-change", load);
-  }, [load]);
+    load(category);
+    const reload = () => load(category);
+    window.addEventListener("reach-demo-change", reload);
+    return () => window.removeEventListener("reach-demo-change", reload);
+  }, [load, category]);
+
+  function changeCategory(cat: TrendCategory) {
+    setCategory(cat);
+    load(cat);
+  }
 
   async function generate(trend: Trend) {
     setBusy(trend.title);
     setDone("");
     setError("");
     try {
-      const result = await agent.runWorkflow(() => runWorkflow(trend.title, getDemo()));
+      const result = await agent.runWorkflow(() => runWorkflow(trend.title, getDemo(), category));
       setDone(
         `Draft saved (${result.draft?.id ?? "?"}) — quality ${result.quality.score}/100` +
           (result.revised ? ", revised once" : "") +
@@ -59,6 +67,30 @@ export default function TrendsPage() {
           Ranked by relevance + freshness. Source URLs and published dates are kept on every trend.
           {sample ? " You are in DEMO mode — these are SAMPLE trends, not live news." : " Live Tavily results."}
         </p>
+        <div className="row">
+          <label htmlFor="trend-category">Category</label>
+          <select
+            id="trend-category"
+            value={category}
+            onChange={(e) => changeCategory(e.target.value as TrendCategory)}
+          >
+            {TREND_CATEGORIES.map((cat) => (
+              <option key={cat.value} value={cat.value}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
+          {TREND_CATEGORIES.map((cat) => (
+            <button
+              key={cat.value}
+              type="button"
+              className={category === cat.value ? "primary" : ""}
+              onClick={() => changeCategory(cat.value)}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
         {error && <div className="error">{error}</div>}
         {done && <div className="success">{done}</div>}
         {trends.length === 0 && !error && (
