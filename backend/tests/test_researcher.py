@@ -18,6 +18,30 @@ def test_job_listing_trend_is_junk():
     )
 
 
+def test_job_ad_at_company_remote_is_junk():
+    # The exact case found live 2026-12-02: a SheCodes job ad topped
+    # Software trends with score 70.
+    assert _is_junk_trend(
+        {
+            "title": "Full Stack Developer (node.js) at Delta Capita (Remote)",
+            "url": "https://shecodes.io/jobs/full-stack-developer",
+        }
+    )
+    assert _is_junk_trend(
+        {
+            "title": "Junior AI Engineer at Acme (Hybrid)",
+            "url": "https://example.com/careers/ai-engineer",
+        }
+    )
+    # But a real article about remote work is kept.
+    assert not _is_junk_trend(
+        {
+            "title": "How remote teams ship AI products in 2026",
+            "url": "https://example.com/blog/remote-ai-teams",
+        }
+    )
+
+
 def test_github_topics_page_is_junk():
     assert _is_junk_trend(
         {

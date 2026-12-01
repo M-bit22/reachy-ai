@@ -210,6 +210,28 @@ _SOCIAL_TREND_DOMAINS = (
     "linkedin.com/feed",
 )
 
+# Job boards are never a trend article: anything from them is a job
+# ad or a listing page, not news. (A single posting ON a job board
+# is still a valid JOB — this list is only for trends.)
+_JOB_BOARD_DOMAINS = (
+    "shecodes.io",
+    "indeed.com",
+    "rozee.pk",
+    "glassdoor.com",
+    "ziprecruiter.com",
+    "bayt.com",
+    "bebee.com",
+    "himalayas.app",
+    "dailyremote.com",
+    "naukri.com",
+    "linkedin.com/jobs",
+    "theladders.com",
+    "jobgether.com",
+    "instahyre.com",
+    "internearn.com",
+    "jobleads.com",
+)
+
 # A trend must look like an article / guide / news, not a job ad or a
 # listing page. Tavily sometimes returns those for "career" queries.
 _JOB_LISTING_TITLE = re.compile(
@@ -217,7 +239,14 @@ _JOB_LISTING_TITLE = re.compile(
     r"|\bjobs?\s+in\b|\bjob\s+search\b|\bbrowse\s+jobs\b|\bfind\s+jobs\b"
     r"|\bdeveloper\b.*\b\d+\s*(to|-)\s*\d+\s*years?\b.*\bexperience\b"
     r"|\b\d+\s*(to|-)\s*\d+\s*years?\s+of\s+experience\b"
-    r"|\bhiring\b.*\bdeveloper\b.*\bexperience\b)",
+    r"|\bhiring\b.*\bdeveloper\b.*\bexperience\b"
+    # "Full Stack Developer (node.js) at Delta Capita (Remote)" — a job
+    # ad in the form "<Role> at <Company> (Remote/Hybrid/Full-time)".
+    # A real article never looks like that.
+    r"|\b(developer|engineer|designer|analyst|manager|intern|trainee|consultant|architect)\b.{0,60}\bat\b.{0,40}\((remote|hybrid|on-site|onsite|full-time|part-time)\)"
+    r"|\((remote|hybrid|on-site|onsite)\)\s*$"
+    r"|\bremote\s+job\b|\bfull[- ]time\s+job\b|\bapply\s+now\b|\bwe'?re\s+hiring\b"
+    r"|\b\d+\s+remote\s+jobs\b)",
     re.IGNORECASE,
 )
 _LISTING_URL = re.compile(r"(/jobs\?|/search|/jobs-in-|/topics\b|/job-search)", re.IGNORECASE)
@@ -240,6 +269,8 @@ def _is_junk_trend(result):
     if any(domain in (host + urlparse(url).path.lower()) for domain in _SOCIAL_TREND_DOMAINS):
         return True
     if host == "github.com" and "/topics" in urlparse(url).path:
+        return True
+    if any(domain in (host + urlparse(url).path.lower()) for domain in _JOB_BOARD_DOMAINS):
         return True
     if _LISTING_URL.search(url):
         return True

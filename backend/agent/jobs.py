@@ -284,7 +284,10 @@ _SOCIAL_JOB_DOMAINS = (
 _LISTING_TITLE = re.compile(
     r"(\b\d+\+?\s+[\w\s\-/]{0,50}?\bjobs\b"
     r"|\bjobs?\s+in\b|\bjob\s+search\b|\bbrowse\s+jobs\b|\bfind\s+jobs\b"
-    r"|\bjob\s+listings?\b|\bsearch\s+results\b)",
+    r"|\bjob\s+listings?\b|\bsearch\s+results\b"
+    # "Flexible Junior Cybersecurity Remote Jobs" — a listing page,
+    # not one job. A real posting title never ends with "Jobs".
+    r"|\bremote\s+jobs\b|\bjobs\s*$)",
     re.IGNORECASE,
 )
 _LISTING_URL = re.compile(

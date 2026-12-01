@@ -211,6 +211,25 @@ def test_single_job_posting_is_kept_even_on_indeed_or_rozee():
     )
 
 
+def test_remote_jobs_listing_page_is_junk():
+    from agent.jobs import _is_junk_job
+
+    # Found live 2026-12-02 as the top Cybersecurity result: a listing
+    # page, not one job. A real posting never ends with "Jobs".
+    assert _is_junk_job(
+        {
+            "title": "Flexible Junior Cybersecurity Remote Jobs",
+            "url": "https://example.com/jobs/cybersecurity",
+        }
+    )
+    assert not _is_junk_job(
+        {
+            "title": "Junior Cybersecurity Analyst at SecureCo",
+            "url": "https://example.com/jobs/soc-analyst",
+        }
+    )
+
+
 def test_japan_job_is_penalised_but_kept():
     japan_score, japan_reasons = score_job(
         "Junior AI Engineer",
