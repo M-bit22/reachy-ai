@@ -43,6 +43,28 @@ DEFAULT_QUERIES = [
     "RAG citations trust AI answers",
 ]
 
+# One query set per weekday, so each day asks Tavily different
+# questions. Before this fix there were only 3 fixed queries and no
+# date limit, so Tavily returned the same 6 best articles every day
+# (GKAI 58, Benchmarks 46, MCP 42, ...) from 30 Nov to 1 Dec.
+# Rotating queries + a 7-day limit is what makes trends actually new.
+QUERY_SETS = [
+    # Monday
+    ["AI agents production evals 2026", "Model Context Protocol MCP adoption", "RAG citations trust AI answers"],
+    # Tuesday
+    ["AI agent testing evaluation news", "LLM applications production deployment", "retrieval augmented generation 2026"],
+    # Wednesday
+    ["AI coding agents tools developers", "MCP servers AI tools integration", "AI agent frameworks LangChain CrewAI"],
+    # Thursday
+    ["generative AI enterprise adoption", "LLM evaluation benchmarks 2026", "AI assistants workplace automation"],
+    # Friday
+    ["open source AI models news", "AI agent security guardrails", "vector databases embeddings search"],
+    # Saturday
+    ["AI engineering career skills", "prompt engineering best practices", "AI product launch news"],
+    # Sunday
+    ["AI research breakthroughs week", "small language models edge AI", "AI automation workflows n8n"],
+]
+
 # Topics that make a trend relevant to Muhammad Ali's LinkedIn audience.
 RELEVANCE_KEYWORDS = [
     "ai agent", "agent", "eval", "evaluation", "production", "rag",
@@ -136,6 +158,9 @@ def search_tavily(query, api_key, max_results=5):
             "api_key": api_key,
             "query": query,
             "search_depth": "basic",
+            # Only articles from the last 7 days — without this Tavily
+            # returns the most relevant articles ever, not today's news.
+            "time_range": "week",
             "max_results": max_results,
         },
         timeout=30,
@@ -166,13 +191,25 @@ def get_today_trends(demo=False, api_key=None):
     """Get today's trends, ranked. Demo mode or no key -> sample trends."""
     if demo or not api_key:
         return load_sample_trends()
+    # A different query set each weekday, so tomorrow's trends are
+    # not a copy of today's even when Tavily is sticky.
+    queries = QUERY_SETS[date.today().weekday()]
     trends = []
-    for query in DEFAULT_QUERIES:
+    for query in queries:
         try:
-            trends.extend(search_tavily(query, api_key, max_results=2))
+            trends.extend(search_tavily(query, api_key, max_results=3))
         except Exception as error:  # noqa: BLE001 - live search must not crash the run
             print(f"Tavily search failed for '{query}': {error}")
     if not trends:
         print("No live results. Using sample trends instead.")
         return load_sample_trends()
-    return rank_trends(trends)
+    # Dedupe by URL, keep the best 6.
+    seen_urls = set()
+    unique = []
+    for trend in rank_trends(trends):
+        url = (trend.get("sources") or [{}])[0].get("url", "")
+        if url and url in seen_urls:
+            continue
+        seen_urls.add(url)
+        unique.append(trend)
+    return unique[:6]
