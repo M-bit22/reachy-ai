@@ -160,8 +160,10 @@ def generate_comment(topic, profile, post_text="", analysis=None, api_key=None, 
                 f'The post ENDS WITH A QUESTION: "{question}" '
                 "All 3 comments must be direct REPLIES that ANSWER that "
                 "question, each giving a different short answer from my real "
-                "experience or projects. Do NOT congratulate them and do NOT "
-                "write a generic comment -- answer the question."
+                "experience or projects. Start directly with the answer. "
+                "Do NOT congratulate them, do NOT say 'congrats', "
+                "'congratulations' or 'milestone', do NOT write a generic "
+                "comment -- answer the question."
                 if is_question
                 else ""
             )
