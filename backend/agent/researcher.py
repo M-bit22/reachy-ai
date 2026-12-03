@@ -320,15 +320,26 @@ def search_tavily(query, api_key, max_results=5):
     return trends
 
 
-def get_today_trends(demo=False, api_key=None, category="ai"):
-    """Get today's trends, ranked. Demo mode or no key -> sample trends.
+def _get_today_trends_cached(demo=False, api_key=None, category="ai", force=False):
+    """Live search (or cache hit) for today's trends.
 
-    Category picks the query sets: "ai" keeps the original 7 weekday
-    sets; "software" and "hardware" rotate 3 sets by weekday % 3;
-    "all" mixes one set from each category.
+    Returns (trends, cached): cached=True means the trends came from
+    trends_cache.json with NO Tavily call — the category was refreshed
+    within the last 6 hours (see agent/cache.py). The stored trends
+    are re-scored on load, so freshness reflects today, not the day
+    they were fetched. Demo mode and the sample fallback are never
+    cached as live trends.
     """
     if demo or not api_key:
-        return load_sample_trends()
+        return load_sample_trends(), False
+    category = category or "ai"
+    if not force:
+        from agent.cache import is_fresh, load_trends_cache
+
+        if is_fresh("trends", category):
+            entry = load_trends_cache(category)
+            if entry:
+                return rank_trends(entry["trends"], category)[:6], True
     if category == "all":
         query_sets = [
             QUERY_SETS[date.today().weekday()],
@@ -358,7 +369,7 @@ def get_today_trends(demo=False, api_key=None, category="ai"):
             trends.extend(found)
     if not trends:
         print("No live results. Using sample trends instead.")
-        return load_sample_trends()
+        return load_sample_trends(), False
     # Dedupe by URL, keep the best 6.
     seen_urls = set()
     unique = []
@@ -368,4 +379,44 @@ def get_today_trends(demo=False, api_key=None, category="ai"):
             continue
         seen_urls.add(url)
         unique.append(trend)
-    return unique[:6]
+    unique = unique[:6]
+    # Remember this search for 6 hours: the next load / refresh in
+    # that window returns these trends with no Tavily call.
+    from agent.cache import mark_refreshed, save_trends_cache
+
+    save_trends_cache(category, unique)
+    mark_refreshed("trends", category)
+    return unique, False
+
+
+def get_today_trends(demo=False, api_key=None, category="ai", force=False):
+    """Get today's trends, ranked. Demo mode or no key -> sample trends.
+
+    Category picks the query sets: "ai" keeps the original 7 weekday
+    sets; "software" and "hardware" rotate 3 sets by weekday % 3;
+    "all" mixes one set from each category. force=True skips the
+    6-hour cache and searches Tavily live.
+    """
+    trends, _cached = _get_today_trends_cached(
+        demo=demo, api_key=api_key, category=category, force=force
+    )
+    return trends
+
+
+def get_today_trends_result(demo=False, api_key=None, category="ai", force=False):
+    """Same as get_today_trends, plus cached/last_refresh for the API.
+
+    The frontend reads "cached" to say "Already fresh" instead of
+    pretending a new search happened, and "last_refresh" to show
+    when the trends were last fetched live.
+    """
+    from agent.cache import get_last_refresh
+
+    trends, cached = _get_today_trends_cached(
+        demo=demo, api_key=api_key, category=category, force=force
+    )
+    return {
+        "trends": trends,
+        "cached": cached,
+        "last_refresh": get_last_refresh("trends", category or "ai"),
+    }

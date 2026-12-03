@@ -10,6 +10,7 @@ import {
   getJobs,
   refreshJobs,
   setJobStatus,
+  timeAgo,
   updateCoverLetter,
 } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
@@ -31,6 +32,12 @@ export default function JobsPage() {
   const [done, setDone] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  // When the last LIVE refresh happened (null = never yet). Shown as
+  // "Last refreshed: 2 hr ago" under the Refresh button.
+  const [lastRefresh, setLastRefresh] = useState<string | null>(null);
+  // After a cached refresh the button becomes "Refresh anyway" — the
+  // next click forces a live Tavily search.
+  const [forceNext, setForceNext] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [letter, setLetter] = useState<CoverLetterResult | null>(null);
   const [letterText, setLetterText] = useState("");
@@ -62,6 +69,8 @@ export default function JobsPage() {
       setJobs(result.jobs);
       setSample(result.sample);
       setNote(result.note);
+      setLastRefresh(result.last_refresh ?? null);
+      setForceNext(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Backend not reachable.");
     } finally {
@@ -90,14 +99,34 @@ export default function JobsPage() {
     setError("");
     agent.setAgentState("searching");
     try {
-      const result = await refreshJobs(getDemo(), category);
+      const result = await refreshJobs(getDemo(), category, forceNext);
       setJobs(result.jobs);
       setSample(result.sample);
       setNote(result.note);
-      agent.setAgentState("delivering");
-      setDone(
-        `Found ${result.count} job${result.count === 1 ? "" : "s"} — best match first.`
-      );
+      setLastRefresh(result.last_refresh ?? null);
+      if (result.sample) {
+        // Demo mode: sample jobs, no cache involved.
+        agent.setAgentState("delivering");
+        setDone(`Found ${result.count} job${result.count === 1 ? "" : "s"} — best match first.`);
+        setForceNext(false);
+      } else if (result.cached) {
+        // The 6-hour cache was still fresh: NO Tavily call was made,
+        // so this is not an error — the button becomes "Refresh anyway".
+        agent.setAgentState("awake");
+        setDone(
+          `Already fresh — last refreshed ${timeAgo(result.last_refresh)}, no new jobs. ` +
+            `Click "Refresh anyway" to search live again.`
+        );
+        setForceNext(true);
+      } else {
+        agent.setAgentState("delivering");
+        setDone(
+          result.new_count != null && result.new_count > 0
+            ? `${result.new_count} new job${result.new_count === 1 ? "" : "s"} since last refresh — ${result.count} total, best match first.`
+            : `No new jobs since last refresh — ${result.count} total, best match first.`
+        );
+        setForceNext(false);
+      }
     } catch (err) {
       agent.setAgentState("error");
       setError(err instanceof Error ? err.message : "Job search failed.");
@@ -206,9 +235,15 @@ export default function JobsPage() {
             disabled={refreshing}
             onClick={refresh}
           >
-            {refreshing ? "Searching live jobs…" : "Refresh jobs"}
+            {refreshing ? "Searching live jobs…" : forceNext ? "Refresh anyway" : "Refresh jobs"}
           </button>
         </div>
+        {!sample && lastRefresh && (
+          <p className="small muted">
+            Last refreshed: {timeAgo(lastRefresh)} — refreshes are cached for 6 hours,
+            so clicking again in that time costs no Tavily credits.
+          </p>
+        )}
         <div className="row">
           {JOB_CATEGORIES.map((cat) => (
             <button

@@ -10,6 +10,18 @@ export type Trend = {
   already_used_today?: boolean;
 };
 
+export type TrendsResult = {
+  demo: boolean;
+  sample: boolean;
+  trends: Trend[];
+  category?: string;
+  // True when the trends came from the 6-hour cache (no Tavily call).
+  cached?: boolean;
+  // ISO timestamp of the last live fetch, or null when never fetched.
+  last_refresh?: string | null;
+  note?: string;
+};
+
 export type Draft = {
   id: string;
   date: string;
@@ -133,6 +145,13 @@ export type JobsResult = {
   count: number;
   note: string;
   category?: string;
+  // True when the refresh was served from the 6-hour cache (no Tavily call).
+  cached?: boolean;
+  // How many genuinely new jobs this refresh found (0 when cached).
+  new_count?: number;
+  // ISO timestamp of the last live fetch, or null when never fetched.
+  last_refresh?: string | null;
+  refreshed_at?: string | null;
 };
 
 export type CoverLetterResult = {

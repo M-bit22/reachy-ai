@@ -1,4 +1,4 @@
-import type { AuthResponse, AuthUser, CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, Trend, TrendCategory, WorkflowResult } from "./types";
+import type { AuthResponse, AuthUser, CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, TrendCategory, TrendsResult, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -62,8 +62,10 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs?: number, 
   }
 }
 
-export async function getTrends(demo: boolean, category: TrendCategory = "ai"): Promise<{ trends: Trend[]; sample: boolean }> {
-  return request(`/api/trends?demo=${demo}&category=${category}`);
+export async function getTrends(demo: boolean, category: TrendCategory = "ai", refresh = false): Promise<TrendsResult> {
+  // refresh=true forces a live Tavily search ("Refresh anyway").
+  // Default (false) serves the 6-hour cache — no credits burned.
+  return request(`/api/trends?demo=${demo}&category=${category}&refresh=${refresh}`);
 }
 
 export async function getStats(): Promise<Stats> {
@@ -123,11 +125,29 @@ export async function getJobs(demo: boolean, refresh = false, category: JobCateg
   return request(`/api/jobs?demo=${demo}&refresh=${refresh}&category=${category}`);
 }
 
-export async function refreshJobs(demo: boolean, category: JobCategory = "ai"): Promise<JobsResult> {
+export async function refreshJobs(demo: boolean, category: JobCategory = "ai", force = false): Promise<JobsResult> {
+  // force=true is "Refresh anyway": it skips the 6-hour cache and
+  // searches Tavily live. Default (false) returns the saved jobs
+  // with cached=true when the last live refresh is still fresh.
   return request("/api/jobs/refresh", {
     method: "POST",
-    body: JSON.stringify({ demo, category }),
+    body: JSON.stringify({ demo, category, force }),
   });
+}
+
+/** "2 hr ago" for an ISO timestamp — used for "Last refreshed". */
+export function timeAgo(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "";
+  const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 export async function setJobStatus(id: string, status: string): Promise<Job> {

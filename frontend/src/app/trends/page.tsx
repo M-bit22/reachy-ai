@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import TopBar from "@/components/TopBar";
-import { getDemo, getTrends, isAlreadyDraftedError, runWorkflow } from "@/lib/api";
+import { getDemo, getTrends, isAlreadyDraftedError, runWorkflow, timeAgo } from "@/lib/api";
 import { useAgent } from "@/lib/agent";
 import type { Trend, TrendCategory } from "@/lib/types";
 import { TREND_CATEGORIES } from "@/lib/types";
@@ -19,16 +19,25 @@ export default function TrendsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState("");
   const [category, setCategory] = useState<TrendCategory>("ai");
+  const [refreshing, setRefreshing] = useState(false);
+  // When the trends were last fetched live (null = never yet).
+  const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  // After a cached refresh the button becomes "Refresh anyway" — the
+  // next click forces a live Tavily search.
+  const [forceNext, setForceNext] = useState(false);
   const agent = useAgent();
 
-  const load = useCallback(async (cat: TrendCategory = "ai") => {
+  const load = useCallback(async (cat: TrendCategory = "ai", force = false) => {
     try {
       setError("");
-      const result = await getTrends(getDemo(), cat);
+      const result = await getTrends(getDemo(), cat, force);
       setTrends(result.trends);
       setSample(result.sample);
+      setLastUpdated(result.last_refresh ?? null);
+      return result;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Backend not reachable.");
+      return null;
     }
   }, []);
 
@@ -42,7 +51,36 @@ export default function TrendsPage() {
 
   function changeCategory(cat: TrendCategory) {
     setCategory(cat);
+    setForceNext(false);
     load(cat);
+  }
+
+  // Refresh button: a normal click serves the 6-hour cache (no Tavily
+  // call) when the trends are still fresh; the button then becomes
+  // "Refresh anyway" for a forced live search.
+  async function refreshTrends() {
+    setRefreshing(true);
+    setDone("");
+    setError("");
+    try {
+      const result = await load(category, forceNext);
+      if (!result) return;
+      if (result.sample) {
+        setDone("Sample trends — switch off Demo mode for live trends.");
+        setForceNext(false);
+      } else if (result.cached) {
+        setDone(
+          `Already fresh — last updated ${timeAgo(result.last_refresh)}, no new trends. ` +
+            `Click "Refresh anyway" to search live again.`
+        );
+        setForceNext(true);
+      } else {
+        setDone(`Trends updated — ${result.trends.length} live trends.`);
+        setForceNext(false);
+      }
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   async function generate(trend: Trend) {
@@ -103,7 +141,21 @@ export default function TrendsPage() {
               {cat.label}
             </button>
           ))}
+          <button
+            type="button"
+            className={`primary ${refreshing ? "working" : ""}`}
+            disabled={refreshing}
+            onClick={refreshTrends}
+          >
+            {refreshing ? "Refreshing…" : forceNext ? "Refresh anyway" : "Refresh trends"}
+          </button>
         </div>
+        {!sample && lastUpdated && (
+          <p className="small muted">
+            Last updated: {timeAgo(lastUpdated)} — trends are cached for 6 hours,
+            so reloading the page in that time costs no Tavily credits.
+          </p>
+        )}
         {error && <div className="error">{error}</div>}
         {alreadyDrafted && (
           <div className="success">

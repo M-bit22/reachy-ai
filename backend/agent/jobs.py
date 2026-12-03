@@ -32,6 +32,13 @@ try:
 except ImportError:  # demo mode uses sample jobs, no requests needed
     requests = None
 
+from agent.cache import (
+    get_last_refresh,
+    is_fresh,
+    mark_refreshed,
+    remember_seen_urls,
+    seen_urls,
+)
 from agent.store import DATA_DIR, _load_json, _save_json, resolve_file
 from agent.writer import FALLBACK_MODELS
 
@@ -527,11 +534,17 @@ def update_job_status(job_id, status):
     return None
 
 
-def search_tavily_jobs(api_key, max_results=5, category="ai"):
+def search_tavily_jobs(api_key, max_results=10, category="ai"):
     """Search Tavily for jobs in one category. Raises on error (caller decides).
 
-    "all" searches AI + Software + Hardware (2 queries each) so one
-    refresh covers the whole CS field without burning Tavily credits.
+    max_results=10 per query: a Tavily basic search costs 1 credit
+    per API call NO MATTER what max_results is, so asking for 10
+    results instead of 5 costs no extra credits — it just returns
+    more jobs per call. 5 queries x 10 = up to 50 raw results per
+    category (before the junk filter and the best-30 cap).
+
+    "all" searches AI + Software + Hardware (3 queries each, 9 calls)
+    so one refresh covers the whole CS field.
     """
     if requests is None:
         raise ImportError("requests is not installed - run: pip install -r requirements.txt")
@@ -539,7 +552,7 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
         queries = []
         for cat in ("ai", "software", "hardware"):
             queries.extend(
-                (q, cat) for q in JOB_CATEGORIES[cat]["queries"][:2]
+                (q, cat) for q in JOB_CATEGORIES[cat]["queries"][:3]
             )
     else:
         cat = JOB_CATEGORIES.get(category or "ai", JOB_CATEGORIES["ai"])
@@ -595,11 +608,38 @@ def search_tavily_jobs(api_key, max_results=5, category="ai"):
     return rank_jobs(dedupe_jobs(jobs), category or "ai")
 
 
-def refresh_jobs(api_key, category="ai"):
-    """Run a live Tavily search and merge new jobs into jobs.json (dedupe by URL)."""
+def refresh_jobs(api_key, category="ai", force=False):
+    """Run a live Tavily search and merge new jobs into jobs.json (dedupe by URL).
+
+    Cached for 6 hours (see agent/cache.py): inside that window a
+    refresh returns the SAVED jobs WITHOUT calling Tavily at all
+    (cached=True, new_count=0), so hammering Refresh no longer burns
+    Tavily credits for the same answers. Pass force=True ("Refresh
+    anyway") to search live anyway.
+
+    Returns {"jobs", "cached", "new_count", "last_refresh",
+    "refreshed_at"}. new_count counts only genuinely new URLs — a
+    job that fell out of the best-30 cap is not "new" again when
+    Tavily returns it later, because its URL is in the seen memory.
+    """
+    category = category or "ai"
+    if not force and is_fresh("jobs", category):
+        last = get_last_refresh("jobs", category)
+        return {
+            "jobs": load_jobs(category),
+            "cached": True,
+            "new_count": 0,
+            "last_refresh": last,
+            "refreshed_at": last,
+        }
     fresh = search_tavily_jobs(api_key, category=category)
     existing = _load_json(_jobs_file(), [])
     by_url = {_normalize_url(j.get("url", "")): j for j in existing if j.get("url")}
+    # Genuinely new = URL never seen before (not just "not in the
+    # current jobs.json", which only keeps the best 30).
+    seen = seen_urls("jobs", category)
+    fresh_keys = [_normalize_url(j.get("url", "")) for j in fresh]
+    new_count = sum(1 for key in fresh_keys if key and key not in seen)
     for job in fresh:
         key = _normalize_url(job.get("url", ""))
         if key in by_url:
@@ -615,7 +655,21 @@ def refresh_jobs(api_key, category="ai"):
     # "All" refreshes can find many jobs — keep the file to the best 30.
     existing = rank_jobs(existing, category or "ai")[:30]
     save_jobs(existing)
-    return load_jobs(category or "ai")
+    # Remember every URL seen, including ones already saved (their
+    # first refresh predates the cache, so they may not be in memory yet).
+    remember_seen_urls(
+        "jobs",
+        category,
+        fresh_keys + [_normalize_url(j.get("url", "")) for j in existing],
+    )
+    last = mark_refreshed("jobs", category)
+    return {
+        "jobs": load_jobs(category),
+        "cached": False,
+        "new_count": new_count,
+        "last_refresh": last,
+        "refreshed_at": last,
+    }
 
 
 def get_jobs(demo=False, api_key=None, refresh=False, category="ai"):
@@ -623,7 +677,8 @@ def get_jobs(demo=False, api_key=None, refresh=False, category="ai"):
     if demo or not api_key:
         return load_sample_jobs(category or "ai"), True
     if refresh:
-        return refresh_jobs(api_key, category or "ai"), False
+        result = refresh_jobs(api_key, category or "ai")
+        return result["jobs"], False
     return load_jobs(category or "ai"), False
 
 

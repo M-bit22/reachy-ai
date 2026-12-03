@@ -26,6 +26,7 @@ from agent.auth import (
     register_user,
     verify_user,
 )
+from agent.cache import get_last_refresh
 from agent.checker import check_draft
 from agent.cover_letters import (
     delete_cover_letter,
@@ -52,7 +53,7 @@ from agent.performance import (
     update_record,
 )
 from agent.quality import evaluate_draft
-from agent.researcher import TREND_CATEGORY_LABELS, get_today_trends
+from agent.researcher import TREND_CATEGORY_LABELS, get_today_trends, get_today_trends_result
 from agent.resumes import (
     add_resume,
     build_profile_summary,
@@ -214,6 +215,7 @@ class CommentRequest(BaseModel):
 class JobRefreshRequest(BaseModel):
     demo: bool = True
     category: str = "ai"
+    force: bool = False
 
 
 class CoverLetterRequest(BaseModel):
@@ -324,11 +326,15 @@ def me(user: dict = Depends(require_jwt_user)):
 
 
 @app.get("/api/trends")
-def trends(demo: bool = True, category: str = "ai", _: bool = Depends(require_token)):
+def trends(demo: bool = True, category: str = "ai", refresh: bool = False, _: bool = Depends(require_token)):
+    """Trends, cached for 6 hours: a normal load returns the saved
+    trends with no Tavily call. refresh=true forces a live search
+    ("Refresh anyway" on the Trends page)."""
     profile = load_profile()
-    items = get_today_trends(
-        demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=category
+    result = get_today_trends_result(
+        demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=category, force=refresh
     )
+    items = result["trends"]
     used = {d["trend"] for d in load_drafts() if d.get("date") == str(date.today())}
     for item in items:
         item["already_used_today"] = item["title"] in used
@@ -338,6 +344,8 @@ def trends(demo: bool = True, category: str = "ai", _: bool = Depends(require_to
         "trends": items,
         "category": category,
         "categories": TREND_CATEGORY_LABELS,
+        "cached": result["cached"],
+        "last_refresh": result["last_refresh"],
         "note": "SAMPLE trends in demo mode. Live mode uses Tavily." if demo else "Live Tavily trends.",
     }
 
@@ -490,6 +498,9 @@ def list_jobs(demo: bool = True, refresh: bool = False, category: str = "ai", _:
         "count": len(jobs),
         "category": category,
         "categories": CATEGORY_LABELS,
+        # When the jobs were last fetched live (None = never yet).
+        # The frontend shows this as "Last refreshed: ...".
+        "last_refresh": get_last_refresh("jobs", category),
         "note": (
             "SAMPLE jobs in demo mode. Live mode searches Tavily for junior AI roles."
             if is_sample
@@ -500,12 +511,41 @@ def list_jobs(demo: bool = True, refresh: bool = False, category: str = "ai", _:
 
 @app.post("/api/jobs/refresh")
 def refresh_jobs_endpoint(req: JobRefreshRequest, _: bool = Depends(require_token)):
-    """Run a live Tavily job search now and merge new jobs (dedupe by URL)."""
+    """Run a live Tavily job search now and merge new jobs (dedupe by URL).
+
+    Cached for 6 hours: inside that window the saved jobs are
+    returned with cached=True and NO Tavily call is made. Send
+    force=true ("Refresh anyway") to search live anyway.
+    """
     if req.demo or not os.environ.get("TAVILY_API_KEY", ""):
         jobs, _ = get_jobs(demo=True, category=req.category)
-        return {"sample": True, "jobs": jobs, "count": len(jobs), "category": req.category, "note": "Demo mode — SAMPLE jobs."}
-    jobs = refresh_jobs(os.environ.get("TAVILY_API_KEY", ""), category=req.category)
-    return {"sample": False, "jobs": jobs, "count": len(jobs), "category": req.category, "note": "Live jobs refreshed from Tavily."}
+        return {
+            "sample": True,
+            "jobs": jobs,
+            "count": len(jobs),
+            "category": req.category,
+            "cached": False,
+            "new_count": 0,
+            "last_refresh": None,
+            "refreshed_at": None,
+            "note": "Demo mode — SAMPLE jobs.",
+        }
+    result = refresh_jobs(os.environ.get("TAVILY_API_KEY", ""), category=req.category, force=req.force)
+    return {
+        "sample": False,
+        "jobs": result["jobs"],
+        "count": len(result["jobs"]),
+        "category": req.category,
+        "cached": result["cached"],
+        "new_count": result["new_count"],
+        "last_refresh": result["last_refresh"],
+        "refreshed_at": result["refreshed_at"],
+        "note": (
+            "Already fresh — no Tavily call made."
+            if result["cached"]
+            else "Live jobs refreshed from Tavily."
+        ),
+    }
 
 
 @app.post("/api/jobs/{job_id}/status")
