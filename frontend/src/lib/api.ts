@@ -1,4 +1,4 @@
-import type { AuthResponse, AuthUser, CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, TrendCategory, TrendsResult, WorkflowResult } from "./types";
+import type { ApiKeyStatus, ApiKeyUpdate, AuthResponse, AuthUser, CommentResult, CoverLetterResult, Draft, Job, JobCategory, JobsResult, PerformanceRecord, PerformanceResult, Profile, Resume, SavedCoverLetter, Stats, TrendCategory, TrendsResult, WorkflowResult } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const TOKEN = process.env.NEXT_PUBLIC_REACH_TOKEN || "dev-token-change-me";
@@ -381,6 +381,25 @@ export function logout(): void {
 
 export async function getMe(): Promise<AuthUser> {
   return request<AuthUser>("/api/auth/me");
+}
+
+/** Per-user API keys: the backend never returns a key value, only
+ *  whether each one is set. Save sends only the fields the caller
+ *  passes — an empty string clears that key, a missing field leaves
+ *  it alone. */
+export async function getApiKeys(): Promise<ApiKeyStatus> {
+  return request("/api/settings/keys");
+}
+
+export async function saveApiKeys(patch: ApiKeyUpdate): Promise<ApiKeyStatus> {
+  return request("/api/settings/keys", {
+    method: "PUT",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function clearApiKeys(): Promise<ApiKeyStatus> {
+  return request("/api/settings/keys", { method: "DELETE" });
 }
 
 export async function getHealth(): Promise<{ status: string }> {

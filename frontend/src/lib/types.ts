@@ -232,3 +232,24 @@ export type AuthResponse = {
   token: string;
   user: AuthUser;
 };
+
+/** Per-user API keys: Reachy runs on the user's own Tavily + Gemini
+ *  keys when set, else the shared server keys. Key values are never
+ *  sent back to the browser — only whether each one is set (and, at
+ *  most, its last 4 characters, masked). */
+export type ApiKeyStatus = {
+  tavily_set: boolean;
+  gemini_set: boolean;
+  tavily_hint?: string;
+  gemini_hint?: string;
+  gemini_model: string;
+  source: "own" | "shared";
+};
+
+/** Partial update: only the fields present are touched. An empty
+ *  string clears that key; a missing field leaves it alone. */
+export type ApiKeyUpdate = {
+  tavily_api_key?: string | null;
+  gemini_api_key?: string | null;
+  gemini_model?: string | null;
+};

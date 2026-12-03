@@ -66,6 +66,7 @@ from agent.resumes import (
 )
 from agent.sheets import append_sheets_row, read_sheets_history
 from agent.store import (
+    get_current_user,
     get_draft,
     load_drafts,
     load_profile,
@@ -74,6 +75,7 @@ from agent.store import (
     set_current_user,
     update_draft_status,
 )
+from agent.user_keys import clear_user_keys, keys_status, resolve_keys, save_user_keys
 from agent.workflow import run_workflow
 
 # Load .env from BOTH places, so keys work wherever the user put them:
@@ -325,14 +327,77 @@ def me(user: dict = Depends(require_jwt_user)):
     return user
 
 
+def _resolved_keys():
+    """The API keys for this request: the logged-in user's own keys
+    when they set them, else the shared server keys from .env.
+    Legacy-token requests have no user, so they use the server keys
+    exactly as before."""
+    return resolve_keys(get_current_user())
+
+
+class ApiKeyUpdateRequest(BaseModel):
+    tavily_api_key: str | None = None
+    gemini_api_key: str | None = None
+    gemini_model: str | None = None
+
+
+def _key_patch(value):
+    """One field of a key update: None = leave it alone, "" = clear
+    it, whitespace-only = ignore it, anything else = save it."""
+    if value is None:
+        return None
+    if value == "":
+        return ""
+    stripped = value.strip()
+    return stripped if stripped else None
+
+
+@app.get("/api/settings/keys")
+def get_api_keys(_: bool = Depends(require_token)):
+    """Which API keys this user has set. Key values are NEVER
+    returned — only whether each key is set (and the last 4
+    characters, masked). Legacy-token requests see the shared state."""
+    return keys_status(get_current_user())
+
+
+@app.put("/api/settings/keys")
+def update_api_keys(req: ApiKeyUpdateRequest, _: bool = Depends(require_token)):
+    """Save the user's own Tavily / Gemini keys (Settings page and
+    the first-visit welcome popup). Only a logged-in user can set
+    keys — the legacy token gets a 401, so nobody can overwrite the
+    shared keys from outside an account."""
+    user_id = get_current_user()
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Log in first.")
+    save_user_keys(
+        user_id,
+        tavily_api_key=_key_patch(req.tavily_api_key),
+        gemini_api_key=_key_patch(req.gemini_api_key),
+        gemini_model=_key_patch(req.gemini_model),
+    )
+    return keys_status(user_id)
+
+
+@app.delete("/api/settings/keys")
+def delete_api_keys(_: bool = Depends(require_token)):
+    """Remove the user's own keys — Reachy goes back to the shared
+    server keys. Logged-in users only."""
+    user_id = get_current_user()
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Log in first.")
+    clear_user_keys(user_id)
+    return keys_status(user_id)
+
+
 @app.get("/api/trends")
 def trends(demo: bool = True, category: str = "ai", refresh: bool = False, _: bool = Depends(require_token)):
     """Trends, cached for 6 hours: a normal load returns the saved
     trends with no Tavily call. refresh=true forces a live search
     ("Refresh anyway" on the Trends page)."""
     profile = load_profile()
+    keys = _resolved_keys()
     result = get_today_trends_result(
-        demo=demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=category, force=refresh
+        demo=demo, api_key=keys["tavily_api_key"], category=category, force=refresh
     )
     items = result["trends"]
     used = {d["trend"] for d in load_drafts() if d.get("date") == str(date.today())}
@@ -398,8 +463,9 @@ def update_profile_endpoint(req: ProfileRequest, _: bool = Depends(require_token
 @app.post("/api/workflow")
 def workflow(req: DraftRequest, _: bool = Depends(require_token)):
     profile = load_profile()
+    keys = _resolved_keys()
     items = get_today_trends(
-        demo=req.demo, api_key=os.environ.get("TAVILY_API_KEY", "") or None, category=req.category
+        demo=req.demo, api_key=keys["tavily_api_key"], category=req.category
     )
     trend = None
     if req.trend_title:
@@ -410,8 +476,8 @@ def workflow(req: DraftRequest, _: bool = Depends(require_token)):
     result = run_workflow(
         trend,
         profile=profile,
-        api_key=os.environ.get("GEMINI_API_KEY", "") or None,
-        model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+        api_key=keys["gemini_api_key"],
+        model=keys["gemini_model"],
         demo=req.demo,
     )
     if result["duplicate"] and result["draft"] is None:
@@ -470,11 +536,12 @@ def comments(req: CommentRequest, _: bool = Depends(require_token)):
     from agent.comments import generate_comments
 
     profile = load_profile()
+    keys = _resolved_keys()
     return generate_comments(
         post_text=req.post_text,
         profile=profile,
-        api_key=os.environ.get("GEMINI_API_KEY", "") or None,
-        model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+        api_key=keys["gemini_api_key"],
+        model=keys["gemini_model"],
     )
 
 
@@ -487,7 +554,7 @@ def list_jobs(demo: bool = True, refresh: bool = False, category: str = "ai", _:
     """
     jobs, is_sample = get_jobs(
         demo=demo,
-        api_key=os.environ.get("TAVILY_API_KEY", "") or None,
+        api_key=_resolved_keys()["tavily_api_key"],
         refresh=refresh,
         category=category,
     )
@@ -517,7 +584,8 @@ def refresh_jobs_endpoint(req: JobRefreshRequest, _: bool = Depends(require_toke
     returned with cached=True and NO Tavily call is made. Send
     force=true ("Refresh anyway") to search live anyway.
     """
-    if req.demo or not os.environ.get("TAVILY_API_KEY", ""):
+    keys = _resolved_keys()
+    if req.demo or not keys["tavily_api_key"]:
         jobs, _ = get_jobs(demo=True, category=req.category)
         return {
             "sample": True,
@@ -530,7 +598,7 @@ def refresh_jobs_endpoint(req: JobRefreshRequest, _: bool = Depends(require_toke
             "refreshed_at": None,
             "note": "Demo mode — SAMPLE jobs.",
         }
-    result = refresh_jobs(os.environ.get("TAVILY_API_KEY", ""), category=req.category, force=req.force)
+    result = refresh_jobs(keys["tavily_api_key"], category=req.category, force=req.force)
     return {
         "sample": False,
         "jobs": result["jobs"],
@@ -584,11 +652,12 @@ def job_cover_letter(job_id: str, req: CoverLetterRequest | None = None, _: bool
         }
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
+    keys = _resolved_keys()
     letter, model = generate_cover_letter(
         job,
         profile,
-        api_key=os.environ.get("GEMINI_API_KEY", "") or None,
-        model=os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+        api_key=keys["gemini_api_key"],
+        model=keys["gemini_model"],
     )
     # Save it: before this fix the letter only lived in the response,
     # so leaving the page lost it. One letter per job id.

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Sidebar from "@/components/Sidebar";
 import AuthGate from "@/components/AuthGate";
+import KeysWelcomeModal from "@/components/KeysWelcomeModal";
 import { AgentProvider } from "@/lib/agent";
 import "./globals.css";
 
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <AgentProvider>
           <AuthGate>
+            <KeysWelcomeModal />
             <div className="shell">
               <Sidebar />
               <div className="main">{children}</div>

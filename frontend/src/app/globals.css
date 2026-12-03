@@ -210,6 +210,21 @@ button.toast-link { background: none; border: none; padding: 0; color: var(--acc
 
 /* Saved cover letters section: soft accent ring pulse when jumped to. */
 .saved-highlight { animation: savedPulse 2s ease-out both; }
+
+/* ================= Keys welcome modal ("Hi! Reachy needs fuel") ================ */
+/* First-visit popup for a logged-in user with no keys yet. The overlay
+   never blocks the page behind it: clicking it (or the ×) dismisses
+   the popup, and it remembers the dismissal in localStorage. */
+.modal-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.65); display: flex; align-items: center; justify-content: center; padding: 16px; animation: modalFade 0.25s ease both; }
+@keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
+.modal-card { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 12px; }
+.modal-card h2 { font-size: 16px; margin: 0; }
+.modal-card p { margin: 0; }
+.modal-card ol { margin: 0; padding-left: 20px; }
+.modal-close { position: absolute; top: 10px; right: 10px; border: none; background: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 2px 8px; }
+.modal-close:hover { color: var(--text); border: none; }
+a.link-btn { display: inline-block; padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); color: var(--text); font-size: 13px; }
+a.link-btn:hover { border-color: var(--accent); text-decoration: none; }
 @keyframes savedPulse {
   0% { box-shadow: 0 0 0 0 rgba(94, 106, 210, 0.55); border-color: var(--accent); }
   70% { box-shadow: 0 0 0 10px rgba(94, 106, 210, 0); }
@@ -277,6 +292,7 @@ button.toast-link { background: none; border: none; padding: 0; color: var(--acc
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .content, .anim-card, .kanban-card, .success, .error, .warn, .toast,
+  .modal-overlay, .modal-card,
   .agent-svg, .agent-eye, .agent-zzz, .agent-spark, .live-dot, .skeleton,
   .saved-highlight, .sidebar nav { animation: none !important; }
 }
